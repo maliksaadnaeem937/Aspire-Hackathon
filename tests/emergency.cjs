@@ -14,6 +14,12 @@ const assert = require("node:assert/strict")
     await click("Emergency Mode")
     await page.evaluate(() => {
       window.prints = []
+      window.labelLines = []
+      const draw = CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+        if (this.canvas.width === 1300) window.labelLines.push(text)
+        return draw.call(this, text, ...args)
+      }
       window.print = () => window.prints.push(document.querySelector("img.printOnly").src)
     })
     await click("Manual")
@@ -46,6 +52,10 @@ const assert = require("node:assert/strict")
     await click("Print again")
     await page.waitForFunction(()=>window.prints.length===2)
     assert(await page.evaluate(()=>window.prints[0]===window.prints[1]))
+    const lines = await page.evaluate(()=>window.labelLines)
+    assert(lines.includes("Iris Sample"))
+    assert(lines.some(line=>/^Age \d+ years?$/.test(line)))
+    assert(!lines.some(line=>line.includes("DOB") || line.includes("1991-05-03")))
     await click("Next patient")
     await click("Manual")
     await panel.locator("input[name=value]").fill("DEMO-0002")

@@ -1,3 +1,7 @@
+export function formatAge(age: number) {
+  return "Age " + age + (age === 1 ? " year" : " years");
+}
+
 export async function exportLabel(record: any, action: string) {
   const qr = new Image();
   qr.src = "/api/v1/codes/" + record.code + "/png";
@@ -7,7 +11,7 @@ export async function exportLabel(record: any, action: string) {
   const text = [
     record.ref,
     record.name,
-    ...(record.age != null ? ["Age " + record.age + " years"] : []),
+    record.status ? formatAge(record.age) : "DOB " + record.dob,
     "MRN " + record.mrn,
     ...(record.status
       ? [
@@ -15,7 +19,7 @@ export async function exportLabel(record: any, action: string) {
           record.test,
           record.collected + " • " + record.collector,
         ]
-      : ["DOB " + record.dob]),
+      : []),
   ];
   const ctx = canvas.getContext("2d")!;
   ctx.font = "bold 32px sans-serif";

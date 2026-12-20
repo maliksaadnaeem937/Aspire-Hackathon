@@ -358,9 +358,24 @@ o.ref order_ref,o.doctor,o.priority,o.created ordered_at,
 p.name,p.dob,p.mrn,p.ref patient_ref,q.id code from specimens s left join orders o on o.sid=s.id join patients p on s.pid=p.id left join codes q on q.sid=s.id and q.revoked is null """
 
 
+def age_at(c, birth_date, instant):
+    zone = one(c, "select zone from facility where id=1")["zone"]
+    day = instant.astimezone(ZoneInfo(zone)).date()
+    dob = date.fromisoformat(birth_date)
+    return day.year - dob.year - ((day.month, day.day) < (dob.month, dob.day))
+
+
 def specimen(c, id):
     s = one(c, JOIN + "where s.id=?", id)
     require(s, "Specimen not found.", 404)
+    if s["collected"]:
+        # Reprints use the collection identity, including across birthdays.
+        snapshot = json.loads(one(c, "select snapshot from specimens where id=?", id)["snapshot"] or "{}")
+        for key in ("name", "dob", "mrn", "age"):
+            if key in snapshot:
+                s[key] = snapshot[key]
+        if "age" not in s:
+            s["age"] = age_at(c, s["dob"], datetime.fromisoformat(s["collected"]))
     return s
 
 
@@ -753,6 +768,7 @@ def transition(id: int, body: dict, ctx=Depends(session)):
                 json.dumps(
                     {
                         **s,
+                        "age": age_at(c, s["dob"], dt),
                         "collector": collector,
                         "collected": dt.isoformat(),
                         "status": target,
@@ -792,10 +808,7 @@ def emergency_lookup(body: dict, ctx=Depends(session)):
     key = secrets.token_urlsafe()
     c.execute("insert into checks values(?,?,?,?,?,?,?)",
               (key, u["key"], p["id"], None, p["version"], "Emergency", time.time() + 120))
-    zone = one(c, "select zone from facility where id=1")["zone"]
-    today = datetime.now(ZoneInfo(zone)).date()
-    dob = date.fromisoformat(p["dob"])
-    age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    age = age_at(c, p["dob"], datetime.now(timezone.utc))
     pending = rows(c, """select ref,kind,test,priority from orders
                       where pid=? and sid is null and cancelled is null
                       order by (priority='Urgent') desc,id desc""", p["id"])

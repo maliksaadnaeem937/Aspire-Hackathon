@@ -36,7 +36,7 @@ import {
 import { Brand, Login, Button, Modal } from "./ui";
 import Scanner from "./scanner";
 import Emergency from "./emergency";
-import { exportLabel } from "./label";
+import { formatAge, exportLabel } from "./label";
 
 const API = "/api/v1";
 const roles = ["Administrator", "Collection staff", "Lab technician", "Doctor"];
@@ -691,6 +691,8 @@ export default function Home() {
           </p>
           {sample && (
             <p>
+              {formatAge(d.age)}
+              <br />
               {d.kind} · {d.test}
               <br />
               {d.accession} · {date(d.collected)}
@@ -704,7 +706,7 @@ export default function Home() {
               variant="outline"
               onClick={() =>
                 run(async () => {
-                  await request(
+                  const record = await request(
                     "/" +
                       (sample ? "specimens" : "patients") +
                       "/" +
@@ -712,7 +714,7 @@ export default function Home() {
                       "/exports",
                     { action, code: d.code },
                   );
-                  await exportLabel(d, action);
+                  await exportLabel(record, action);
                 })
               }
             >

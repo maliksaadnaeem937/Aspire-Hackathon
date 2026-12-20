@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { CheckCircle2, Printer, ScanLine } from "lucide-react";
 import Scanner from "./scanner";
 import { Button } from "./ui";
-import { exportLabel } from "./label";
+import { formatAge, exportLabel } from "./label";
 
 type Order = {ref: string; test: string; kind: string; priority: string};
 type Patient = {
@@ -42,7 +42,7 @@ export default function Emergency({ request, run, busy, clear, openSpecimen }: a
     const record = await request("/specimens/" + s.id + "/exports", {
       action: "Print", code: s.code,
     });
-    await exportLabel({...record, age: patient?.age}, "Print");
+    await exportLabel(record, "Print");
   }
 
   function collect() {
@@ -68,7 +68,7 @@ export default function Emergency({ request, run, busy, clear, openSpecimen }: a
       {patient ? (
         <div className="em-identity" aria-live="polite">
           <h2>{patient.name}</h2>
-          <strong>Age {patient.age} {patient.age === 1 ? "year" : "years"}</strong>
+          <strong>{formatAge(patient.age)}</strong>
           <p>{patient.ref} · MRN {patient.mrn}</p>
         </div>
       ) : (
@@ -83,6 +83,7 @@ export default function Emergency({ request, run, busy, clear, openSpecimen }: a
         <div className="em-sticker">
           <img alt="Specimen QR" src={"/api/v1/codes/" + tube.code + "/png"} />
           <div><strong>{tube.ref}</strong><p>{tube.name} · {tube.mrn}</p>
+            <p>{formatAge(tube.age)}</p>
             <p>{tube.test} · {tube.kind}</p><small>{tube.order_ref} · {tube.accession}</small></div>
         </div>
         <p>Collection saved. If printing was cancelled or failed, print this same sticker again.</p>

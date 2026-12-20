@@ -161,6 +161,9 @@ class SpecimenCases(unittest.TestCase):
         self.assertIsNone(self.get("/specimens/6")["code"])
         saved = self.post("/specimens/6/transitions", **payload)
         self.assertIsNotNone(saved["code"])
+        self.assertEqual((saved["name"], saved["dob"], saved["age"]), ("Amir Example", "1996-05-03", 29))
+        printed = self.post("/specimens/6/exports", code=saved["code"], action="Print")
+        self.assertEqual(printed["age"], 29)
         self.assertEqual(saved["version"], 2)
 
     def test_09_mismatch_invalidates_previous_match(self):
@@ -278,6 +281,8 @@ class SpecimenCases(unittest.TestCase):
         self.post("/emergency/collect", 409, collector, **{**b, "value": "DEMO-0002"})
         s = self.post("/emergency/collect", 201, collector, **b)
         self.assertEqual((s["status"], s["doctor"], s["priority"]), ("Collected", "External request", "Urgent"))
+        self.assertEqual((s["name"], s["age"]), (p["name"], p["age"]))
+        self.assertNotIn("dob", p)
         self.assertEqual(self.post("/emergency/collect", 201, collector, **b)["id"], s["id"])
         self.post("/emergency/collect", 409, collector, **{**b, "test": "Other"})
         check = self.check(collector, patient=1, specimen=s["id"])
