@@ -1,8 +1,8 @@
 # SpecimenSafe
 
-**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
+**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Test on your phone](#scan-a-laptop-label-with-your-phone) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
-SpecimenSafe is a web app for labeling and tracking blood samples. After observing manual labeling at RIC, we built a prototype that lets staff retrieve a patient record, generate a distinct QR label for each specimen and check the two records before dispatch and lab receipt.
+SpecimenSafe simulates a hospital workflow from doctor orders to lab testing. Inspired by manual labeling at RIC, the prototype lets collection staff match a patient QR with a specimen QR before dispatch. Lab staff scan the tube against the expected order without needing the patient to be present.
 
 **For judges** — Open the demo, choose **Admin** and select **Sign in**. No installation or camera is required. The first visit after inactivity may take about a minute.
 
@@ -28,20 +28,28 @@ The role buttons fill in the credentials automatically. Sign out from the sideba
 | Role | Username | Demo password | What to try |
 | --- | --- | --- | --- |
 | Administrator | `admin` | `DemoSafe!42` | Register patients, create specimens, manage accounts and review holds and reports |
+| Doctor | `doctor` | `DemoSafe!42` | Place routine or urgent orders and track their progress |
 | Collection staff | `collection` | `DemoSafe!42` | Register, collect, verify and dispatch |
 | Lab technician | `lab` | `DemoSafe!42` | Verify incoming specimens, receive or reject them and record testing progress |
 
-> **Use fictional data only.** SpecimenSafe has no connection to RIC systems and has not been clinically validated. Each browser profile gets a separate, temporary workspace. Stay in the same browser when switching roles or reusing QR images. A server restart can reset the records and invalidate saved codes.
+> **Use fictional data only.** SpecimenSafe has no connection to RIC systems and has not been clinically validated. Everyone signed in to the same server can see and change shared demo records according to their role. The public credentials allow anyone to sign in. Never enter personal or clinical information.
+
+### Scan a laptop label with your phone
+
+Sign in on both devices at the same HTTPS address. Create a fictional patient on the laptop, open **Scan QR** on the phone, allow camera access and scan the displayed QR. You can also upload a downloaded label. No pairing is required.
+
+FastAPI uses one SQLite database per server. Each browser keeps its own login session. Local Docker data lives in a named volume. The Render demo uses temporary storage. A restart or redeploy may erase records and invalidate previous labels. Use fresh labels from the same server.
 
 ![SpecimenSafe dashboard showing the seven-day activity chart, work queue and recent specimens](docs/dashboard.png)
 
 ## Follow a sample from collection to the lab
 
 1. **Register a patient.** Sign in as **Collection** and open **Register patient**. Enter a fictional name, date of birth and unique medical record number (MRN). Verify the details against a separate case card, then save and download the patient QR.
-2. **Create the label.** Select **Add specimen**. Enter a unique accession number, specimen type and requested test. Register the specimen, then select **Confirm collection**. Check the time and collector before downloading the specimen label.
-3. **Verify and dispatch.** Select **Verify & dispatch**. Upload the patient QR and specimen label separately. Check the displayed details and explicitly confirm dispatch. Scanning alone never moves a specimen to the next stage.
-4. **Receive and complete.** Switch to **Lab** in the same browser. Open **Reception**, select the specimen and choose **Verify & receive**. Repeat the comparison, confirm receipt, then start and complete testing.
-5. **Review the history.** Switch to **Admin** to inspect the timeline, audit log and reports. A hold blocks processing and label export until reviewed.
+2. **Place a test order.** As **Doctor**, select **New test order**, find the patient, then choose **Place test order**. Choose priority, tube type and tests. Create one order per tube.
+3. **Collect and label.** As **Collection**, open **Orders**, find the pending order and open its patient. Choose **Add specimen**, select the order and enter a unique accession. Open **Confirm collection** and scan the patient QR before collection. Check the identity, confirm collection and download the specimen label.
+4. **Verify and dispatch.** Select **Verify & dispatch**. Scan the patient QR and specimen QR separately. Check the details and confirm dispatch.
+5. **Receive and complete.** As **Lab**, open **Reception**, select the expected specimen and choose **Verify & receive**. Scan only the incoming tube. Compare it with the order, confirm receipt, then start and complete testing. The doctor can find the updated status in **Orders**.
+6. **Review the history.** Switch to **Admin** to inspect the timeline, audit log and reports. A hold blocks processing and label export until reviewed.
 
 ### Scanning and printing
 
@@ -63,7 +71,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open [SpecimenSafe on localhost](http://localhost:3140). The first startup creates eight fictional patients and 24 specimens. The local app binds to this computer only.
+Open [SpecimenSafe on localhost](http://localhost:3140). The first startup creates eight fictional patients and 24 specimens. The default local address is accessible only on this computer. For a trusted demo network, set `SPECIMENSAFE_BIND` to the host's private LAN address before starting Compose. Other devices can open that address on port 3140 for image upload. Use trusted HTTPS for camera access and to protect sign-ins. Avoid exposing the demo to an untrusted network.
 
 | Task | Command |
 | --- | --- |
@@ -78,7 +86,7 @@ Local SQLite data persists in the `specimensafe_records` volume. Removing the vo
 | Component | Implementation |
 | --- | --- |
 | Interface | Next.js App Router, React, TypeScript, Tailwind CSS and Radix UI |
-| QR workflow | Python qrcode and Pillow generate QR images. The browser assembles the labels and uses html5-qrcode to decode scans. |
+| QR workflow | Python qrcode and Pillow generate QR images. The browser assembles the labels and uses ZXing to decode scans. |
 | API | FastAPI handles role permissions, session cookies, identity checks and specimen transitions. |
 | Storage | SQLite stores patient and specimen links, QR references, verification checks and audit events. |
 
@@ -104,7 +112,7 @@ docker compose run --rm --no-deps api python test_cases.py
 docker compose run --rm --no-deps api python test_flow.py
 ```
 
-The [test matrix](TEST_CASES.md) covers 17 API regression cases, the integration and performance suite, and four browser suites. The [hosted demo checks](tests/render.cjs) also verify workspace isolation, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
+The [test matrix](TEST_CASES.md) covers 20 API regression cases, the integration and performance suite, and four browser suites. The [hosted demo checks](tests/render.cjs) also verify cross-browser sharing and independent sign-out, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
 
 ## Project documentation
 

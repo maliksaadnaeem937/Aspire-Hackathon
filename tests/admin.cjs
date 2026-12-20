@@ -8,7 +8,7 @@ const assert=require('node:assert/strict')
  const see=async text=>page.getByText(text,{exact:false}).first().waitFor()
  const fill=async (name,value)=>page.locator('input[name='+name+']').fill(value)
  try{
-  await page.goto('http://localhost:3141')
+  await page.goto(process.env.QA_URL || 'http://localhost:3141')
   await click('Sign in');await see('Recent specimens')
   await click('Staff');await click('Add staff')
   await fill('name','Demo Member');await fill('username','demo-'+Date.now())

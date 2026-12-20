@@ -41,14 +41,67 @@ class SpecimenCases(unittest.TestCase):
         return result.json()
 
     def check(self, client, target="In transit", patient=3, specimen=3):
+        if target == "Received at lab":
+            return self.post("/checks", client=client, purpose=target,
+                             order=f"HIST-{specimen:06}", specimen=f"SPC-{specimen:06}")
         return self.post("/checks", client=client, purpose=target,
                          patient=f"PAT-{patient:06}", specimen=f"SPC-{specimen:06}")
 
     def draft(self):
         patient = "PAT-000001"
         key = self.post("/checks", patient=patient, purpose="Register", confirmed=True)
-        return dict(patient=patient, check=key["check"], accession="A-123",
+        order = self.post("/orders", 201, self.login("doctor"), patient=patient,
+                          priority="Routine", retry=key["check"], kind="Serum", test="Glucose")
+        return dict(patient=patient, check=key["check"], accession="A-123", order=order["ref"],
                     retry="create-01", kind="Serum", test="Glucose")
+
+    def test_18_order_permissions_and_cancellation(self):
+        doc = self.login("doctor")
+        fields = dict(patient="PAT-000001", kind="Serum", test="Glucose",
+                      priority="Urgent", retry="first")
+        for client in (self.admin, self.login("collection"), self.login("lab")):
+            self.post("/orders", 403, client, **fields)
+        order = self.post("/orders", 201, doc, **fields)
+        self.assertEqual(order, self.post("/orders", 201, doc, **fields))
+        self.post("/orders", 409, doc, **{**fields, "test": "Other"})
+        self.assertEqual(self.get("/orders?pending=true")["total"], 1)
+        self.post(f"/orders/{order['id']}/cancel", client=doc, reason="Duplicate")
+        self.assertEqual(self.get("/orders?pending=true")["total"], 0)
+        draft = self.draft()
+        self.post("/specimens", 409, **{**draft, "order":order["ref"]})
+        self.post("/specimens", 409, **{**draft, "kind":"Plasma"})
+        self.post("/specimens", 422, **{k:v for k,v in draft.items() if k!="order"})
+        self.post("/specimens", 201, **draft)
+        self.post("/specimens", 409, **{**self.draft(), "order":draft["order"],
+                                        "retry":"reuse", "accession":"OTHER"})
+
+    def test_19_wrong_bedside_patient_and_wrong_lab_order(self):
+        self.post("/specimens/6/transitions", 409, patient="PAT-000001", confirmed=True,
+                  status="Collected", version=1, retry="c", collector="D1", collected="2026-01-01T12:00:00Z")
+        self.assertIsNone(self.get("/specimens/6")["code"])
+        lab = self.login("lab")
+        ticket = self.check(lab, "Received at lab", 4, 4)
+        mismatch = self.post("/checks", client=lab, purpose="Received at lab",
+                             order="HIST-000005", specimen="SPC-000004")
+        self.assertFalse(mismatch["match"])
+        self.post("/specimens/4/transitions", 409, lab, status="Received at lab",
+                  version=1, retry="wrong", check=ticket["check"])
+        self.assertEqual(self.get("/specimens/4")["status"], "In transit")
+
+    def test_20_upgrade_preserves_existing_labels(self):
+        # Reconstruct the v1 layout only in this test's private database copy.
+        with main.connect() as db:
+            before = db.execute("select token from codes where sid=4").fetchone()[0]
+            db.execute("drop table orders")
+            db.execute("delete from users where username='doctor'")
+            db.execute("pragma user_version=1")
+        main.initialize()
+        main.initialize()
+        self.login("doctor")
+        self.assertEqual(self.get("/orders")["total"], 24)
+        label = self.post("/scan", kind="specimen", value=before)
+        self.assertEqual(label["ref"], "SPC-000004")
+        self.assertEqual(label["order_ref"], "HIST-000004")
 
     def test_01_same_name_and_dob_requires_review(self):
         p = self.get("/patients/1")
@@ -100,7 +153,7 @@ class SpecimenCases(unittest.TestCase):
 
     def test_08_audit_failure_rolls_back_collection(self):
         payload = dict(status="Collected", version=1, retry="collect",
-                       collector="D1", collected="2026-01-01T12:00:00Z")
+                       patient="PAT-000006", confirmed=True, collector="D1", collected="2026-01-01T12:00:00Z")
         with patch("main.event", side_effect=sqlite3.OperationalError("offline")):
             self.post("/specimens/6/transitions", 503, **payload)
         self.assertIsNone(self.get("/specimens/6")["code"])

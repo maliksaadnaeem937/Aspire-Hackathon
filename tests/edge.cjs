@@ -9,7 +9,7 @@ const assert=require('node:assert/strict')
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  try{
-  await page.goto('http://localhost:3141/scan-specimen')
+  await page.goto((process.env.QA_URL || 'http://localhost:3141') + '/scan-specimen')
   await click('Sign in')
   await click('Manual')
   const input=page.locator('input[name=value]')

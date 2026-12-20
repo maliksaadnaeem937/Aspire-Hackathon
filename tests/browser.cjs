@@ -27,12 +27,18 @@ fs.mkdirSync(out,{recursive:true})
   await click('Sign in')
   await see('Recent specimens');await snap('dashboard')
   await click('Patients');await click('Iris Sample');await see('Patient QR');await download('patient')
-  await click('Scan QR');await click('Patient');await upload('patient')
-  await see('Iris Sample');console.log('PASS patient PNG lookup')
+  // Simulate a browser that exposes the native API but cannot decode QR.
+  await page.evaluate(()=>Object.defineProperty(window,'BarcodeDetector',{configurable:true,value:class {
+   static async getSupportedFormats(){return ['qr_code']}
+   async detect(){throw new Error('Unsupported detector')}
+  }}))
+  await click('Scan QR');await upload('patient')
+  await see('Iris Sample');await see('Open patient')
+  console.log('PASS automatic patient PNG lookup with broken native detector')
   await click('Specimens');await click('SPC-000023');await see('Specimen label');await download('sample')
   await click('Scan QR');await upload('sample')
   await see('Zara Sample');console.log('PASS specimen PNG lookup')
-  await click('Camera')
+  await click('Patient');await click('Camera')
   await page.evaluate(async data=>{
    // Substitute a video stream made from the downloaded label, never the real camera.
    const img=new Image()
@@ -53,7 +59,10 @@ fs.mkdirSync(out,{recursive:true})
   await see('Zara Sample')
   await page.waitForFunction(()=>window.simulatedStream.getTracks().every(t=>t.readyState==='ended'))
   console.log('PASS simulated camera decode and stream cleanup')
-  await click('Verify');await upload('patient');await see('2. Scan specimen');await upload('sample');await see('Patient mismatch');await snap('blocked')
+  await click('Verify');await upload('sample');await see('Scan the patient QR for this step')
+  await upload('patient');await see('2. Scan specimen')
+  await upload('patient');await see('Scan the specimen QR for this step')
+  await upload('sample');await see('Patient mismatch');await snap('blocked')
   console.log('PASS mismatch')
   await click('Start over')
   async function manual(value,kind){

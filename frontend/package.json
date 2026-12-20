@@ -10,7 +10,6 @@
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "lucide-react": "^0.540.0",
-    "html5-qrcode": "2.3.8",
     "@radix-ui/react-dialog": "^1.1.15",
     "class-variance-authority": "^0.7.1",
     "@zxing/library": "0.21.3",

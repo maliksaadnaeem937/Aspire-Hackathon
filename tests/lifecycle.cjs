@@ -1,40 +1,114 @@
-// Run only against the isolated browser project.
-const {chromium}=require('playwright')
-const assert=require('node:assert/strict')
+// Independent browser contexts simulate four hospital workstations.
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+const fs = require('node:fs/promises')
 ;(async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true})
- const page=await browser.newPage()
- page.setDefaultTimeout(10000)
- page.on('pageerror',e=>console.log('PAGE ERROR',e.message))
- const click=async name=>page.getByRole('button',{name,exact:true}).first().click()
- const see=async text=>page.getByText(text,{exact:false}).first().waitFor()
- const fill=async (name,value)=>page.locator('input[name='+name+']').fill(value)
- const check=async ()=>page.getByRole('checkbox').first().check()
- const login=async role=>{await click(role);await click('Sign in');await see('Recent specimens')}
- const manual=async (id,kind)=>{await click('Manual');await fill('value',id);await click('Find '+kind)}
- const verify=async action=>{
-  await manual('PAT-000009','patient');await see('2. Scan specimen')
-  await manual('SPC-000025','specimen');await see('Records match')
-  await check();await click('Confirm '+action);await see('Status updated')
- }
- try{
-  await page.goto('http://localhost:3141')
-  await login('Collection')
-  await click('Register patient')
-  await fill('name','Mira Example');await fill('dob','1994-03-08');await fill('mrn','DEMO-0042')
-  await check();await click('Confirm');await see('Patient QR')
-  await click('Add specimen');await fill('accession','ACC-107');await fill('test','CBC')
-  await check();await click('Register specimen');await click('Confirm collection')
-  await check();await click('Confirm & generate label');await see('Specimen label')
-  await click('Verify & dispatch');await verify('dispatch')
-  await click('Sign out');await login('Lab')
-  await click('Reception');await click('SPC-000025')
-  await click('Verify & receive');await verify('receipt')
-  await click('Start testing');await click('Complete testing')
-  await see('Final record')
-  assert.equal(await page.getByText('Download',{exact:true}).count(),0)
-  console.log('PASS browser registration, collection, dispatch, receipt, testing, completion')
- }catch(e){
-  console.log((await page.locator('body').innerText()).slice(-750));throw e
- }finally{await browser.close()}
+  const browser = await chromium.launch({channel:'chrome',headless:true})
+  const url = process.env.QA_URL || 'http://localhost:3141'
+  const errors = []
+  let page
+  const click = name => page.getByRole('button',{name,exact:true}).first().click()
+  const see = text => page.getByText(text,{exact:false}).first().waitFor()
+  const fill = (name,value) => page.locator('input[name='+name+']').fill(value)
+  const check = () => page.getByRole('checkbox').first().check()
+  const login = async role => {
+    page = await browser.newPage()
+    page.setDefaultTimeout(12000)
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.goto(url)
+    await click(role)
+    await click('Sign in')
+    await see('Recent specimens')
+    return page
+  }
+  const download = async () => {
+    const pending = page.waitForEvent('download')
+    await click('Download')
+    const file = await pending
+    return {name:file.suggestedFilename(),mimeType:'image/png',buffer:await fs.readFile(await file.path())}
+  }
+  const upload = async file => {
+    await click('Upload')
+    await page.locator('input[type=file]').setInputFiles(file)
+  }
+  const run = Date.now().toString()
+  const name = 'Mira Example '+run
+  try {
+    await login('Admin')
+    await click('Register patient')
+    await fill('name',name)
+    await fill('dob','1994-03-08')
+    await fill('mrn','TEST-'+run)
+    await check()
+    await click('Confirm')
+    await see('Patient QR')
+    const patient = await download()
+    const doctor = await login('Doctor')
+    await click('New test order')
+    await click(name)
+    await click('Place test order')
+    await fill('test','CBC')
+    await page.locator('select[name=priority]').selectOption('Urgent')
+    await click('Submit order')
+    await see('placed. Collection staff')
+    await see('Pending orders (1)')
+    console.log('PASS registration, doctor order and priority')
+    await login('Collection')
+    await click('Orders')
+    await see(name)
+    await click('Open patient')
+    await click('Add specimen')
+    await fill('accession','ACC-'+run)
+    await check()
+    await click('Register specimen')
+    await click('Confirm collection')
+    await click('Manual')
+    await fill('value','PAT-000001')
+    await click('Find patient')
+    await see('Patient mismatch. Collection blocked')
+    await upload(patient)
+    await see('Collector ID')
+    await check()
+    await click('Confirm & generate label')
+    await see('Specimen label')
+    const sample = await download()
+    const ref = sample.name.replace('.png','')
+    await click('Verify & dispatch')
+    await upload(patient)
+    await see('2. Scan specimen')
+    await upload(sample)
+    await see('Records match')
+    await check()
+    await click('Confirm dispatch')
+    await see('Status updated')
+    console.log('PASS independent bedside patient check, collection, QR label and dual verification')
+    await login('Lab')
+    await click('Reception')
+    await click(ref)
+    await click('Verify & receive')
+    await see('Expected order')
+    await click('Manual')
+    await fill('value','SPC-000004')
+    await click('Find specimen')
+    await see('Order mismatch')
+    await click('Start over')
+    await upload(sample)
+    await see('Order matches')
+    await check()
+    await click('Confirm receipt')
+    await click('Start testing')
+    await click('Complete testing')
+    await see('Final record')
+    assert.equal(await page.getByText('Download',{exact:true}).count(),0)
+    page = doctor
+    await click('Orders')
+    await fill('q',ref)
+    await click('Search')
+    await page.locator('.order-line').filter({hasText:name}).getByText(/Completed/).waitFor()
+    assert.deepEqual(errors,[])
+    console.log('PASS wrong tube blocked, specimen-only receipt, testing and doctor status across four browsers')
+  } catch(e) {
+    console.log((await page.locator('body').innerText()).slice(-820))
+    throw e
+  } finally {await browser.close()}
 })()

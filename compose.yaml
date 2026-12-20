@@ -16,7 +16,7 @@ services:
   web:
     build: ./frontend
     ports:
-      - "127.0.0.1:3140:3000"
+      - "${SPECIMENSAFE_BIND:-127.0.0.1}:3140:3000"
     depends_on:
       api:
         condition: service_healthy

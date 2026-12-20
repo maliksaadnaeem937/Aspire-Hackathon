@@ -11,7 +11,7 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=10000 \
-    DATABASE=/tmp/specimensafe-seed.db SECURE_COOKIE=1 RENDER_DEMO=1
+    DATABASE=/tmp/specimensafe.db SECURE_COOKIE=1 RENDER_DEMO=1
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/main.py backend/hosted.py ./

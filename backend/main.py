@@ -1,7 +1,5 @@
 import os, sqlite3, secrets, hashlib, json, time, io, re
-from pathlib import Path
-from threading import Lock, BoundedSemaphore
-import shutil
+from threading import BoundedSemaphore
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo, available_timezones
 from contextlib import contextmanager
@@ -15,8 +13,6 @@ import qrcode
 
 DB = os.getenv("DATABASE", "demo.db")
 HOSTED = os.getenv("RENDER_DEMO") == "1"
-WORKSPACES = Path("/tmp/specimensafe-demos")
-workspace_lock = Lock()
 password_slots = BoundedSemaphore(2)
 secure = os.getenv("SECURE_COOKIE") == "1"
 ph = PasswordHasher()
@@ -38,6 +34,7 @@ class TransactionRoute(APIRoute):
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.router.route_class = TransactionRoute
 V = "/api/v1"
+DOCTOR = "Doctor"
 ADMIN, COL, LAB = "Administrator", "Collection staff", "Lab technician"
 states = [
     "Registered",
@@ -140,11 +137,22 @@ def initialize():
         CREATE TABLE IF NOT EXISTS retries(uid INTEGER,key TEXT,hash TEXT,sid INTEGER REFERENCES specimens,PRIMARY KEY(uid,key));
         CREATE TABLE IF NOT EXISTS facility(id INTEGER PRIMARY KEY,name TEXT,zone TEXT);
         INSERT OR IGNORE INTO facility VALUES(1,'RIC Demo Lab','Asia/Karachi');
-        PRAGMA user_version=1;
+        CREATE TABLE IF NOT EXISTS orders(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE,
+            pid INTEGER NOT NULL REFERENCES patients, doctor TEXT NOT NULL,
+            kind TEXT NOT NULL, test TEXT NOT NULL, priority TEXT NOT NULL,
+            created TEXT NOT NULL, sid INTEGER UNIQUE REFERENCES specimens,
+            cancelled TEXT, request_key TEXT UNIQUE);
+        CREATE INDEX IF NOT EXISTS patient_orders ON orders(pid,created);
+        PRAGMA user_version=2;
         """
         )
         c.execute("begin immediate")
-        if one(c, "select id from users"):
+        if not one(c, "select id from users where username='doctor'"):
+            c.execute("insert into users(username,name,role,password) values(?,?,?,?)",
+                      ("doctor", "Dr Noor Khan", DOCTOR, ph.hash(os.environ["DEMO_PASSWORD"])))
+        if one(c, "select id from users where username='admin'"):
+            migrate_orders(c)
             return
         for user, name, role in [
             ("admin", "Amina Shah", ADMIN),
@@ -211,40 +219,19 @@ def initialize():
                     (status, ref, pid, i, dt),
                 )
 
+        migrate_orders(c)
+
+
+def migrate_orders(c):
+    # Preserve existing IDs and QR codes. Distinguish historical data from signed orders.
+    c.execute("""insert into orders(ref,pid,doctor,kind,test,priority,created,sid)
+                 select printf('HIST-%06d',s.id),s.pid,
+                 case when s.creator='demo' then 'Demo fixture' else 'Imported record' end,
+                 s.kind,s.test,'Routine',s.created,s.id from specimens s
+                 where not exists(select 1 from orders o where o.sid=s.id)""")
+
 
 initialize()
-
-
-def workspace(request, response=None, body=None):
-    """Each hosted browser gets its own short-lived SQLite copy across role changes."""
-    if not HOSTED:
-        return DB
-    cookie = request.cookies.get("ss_demo", "")
-    with workspace_lock:
-        now = time.time()
-        if re.fullmatch("[0-9a-f]{48}", cookie):
-            path = WORKSPACES / (cookie + ".db")
-            if path.exists() and now - path.stat().st_mtime < 21600:
-                path.touch()
-                return path
-        require(response is not None, "Sign in to start a demo.", 401)
-        # Only create a database after checking a public, seeded demo account.
-        username = field(body, "username").lower()
-        password = field(body, "password", 128)
-        require(username in ("admin", "collection", "lab")
-                and secrets.compare_digest(password.encode(), os.environ["DEMO_PASSWORD"].encode()),
-                "Incorrect credentials.", 401)
-        WORKSPACES.mkdir(mode=0o700, exist_ok=True)
-        for old in WORKSPACES.glob("*.db"):
-            if now - old.stat().st_mtime >= 21600:
-                old.unlink(missing_ok=True)
-        require(len(list(WORKSPACES.glob("*.db"))) < 128,
-                "Demo at capacity. Please try again later.", 503)
-        cookie = secrets.token_hex(24)
-        path = WORKSPACES / (cookie + ".db")
-        shutil.copyfile(DB, path)
-        response.set_cookie("ss_demo", cookie, httponly=True, secure=secure, samesite="lax")
-        return path
 
 
 @app.middleware("http")
@@ -282,7 +269,7 @@ def health():
 
 @app.post(V + "/sessions")
 def login(body: dict, response: Response, request: Request):
-    with password_slots, connect(workspace(request, response, body)) as c:
+    with password_slots, connect() as c:
         username = field(body, "username").lower()
         u = one(c, "select * from users where username=? and active=1", username)
         try:
@@ -310,7 +297,7 @@ def login(body: dict, response: Response, request: Request):
 
 
 def session(request: Request):
-    with connect(workspace(request)) as c:
+    with connect() as c:
         key = digest(request.cookies.get("specimen", ""))
         u = one(
             c,
@@ -344,7 +331,8 @@ def patient(c, id):
 
 
 JOIN = """select s.id,s.ref,s.pid,s.accession,s.kind,s.test,s.status,s.held,s.collector,s.collected,s.created,s.creator,s.version,
-p.name,p.dob,p.mrn,p.ref patient_ref,q.id code from specimens s join patients p on s.pid=p.id left join codes q on q.sid=s.id and q.revoked is null """
+o.ref order_ref,o.doctor,o.priority,o.created ordered_at,
+p.name,p.dob,p.mrn,p.ref patient_ref,q.id code from specimens s left join orders o on o.sid=s.id join patients p on s.pid=p.id left join codes q on q.sid=s.id and q.revoked is null """
 
 
 def specimen(c, id):
@@ -365,7 +353,7 @@ def me(ctx=Depends(session)):
 @app.post(V + "/patients", status_code=201)
 def register(body: dict, ctx=Depends(session)):
     c, u = ctx
-    require(u["role"] != LAB)
+    require(u["role"] in (ADMIN, COL))
     name, mrn, dob = (
         field(body, "name"),
         field(body, "mrn", 40).upper(),
@@ -423,13 +411,68 @@ def search(body: dict, page: int = 1, ctx=Depends(session)):
     )
 
 
+ORDER_QUERY = """select o.id,o.ref,o.pid,o.doctor,o.test,o.kind,o.priority,o.created,o.sid,
+    p.name,p.ref patient_ref,p.mrn,p.dob,s.ref specimen_ref,
+    case when o.cancelled is not null then 'Cancelled' when s.held then 'On hold'
+         else coalesce(s.status,'Pending') end status
+    from orders o join patients p on p.id=o.pid left join specimens s on s.id=o.sid """
+
+
+@app.post(V + "/orders", status_code=201)
+def place_order(body: dict, ctx=Depends(session)):
+    c, u = ctx
+    require(u["role"] == DOCTOR)
+    pid = resolve(c, "patient", field(body, "patient"))
+    kind, test, priority = field(body, "kind"), field(body, "test"), field(body, "priority")
+    require(kind in ("Whole blood", "Plasma", "Serum") and priority in ("Routine", "Urgent"),
+            "Choose a specimen type and priority.", 422)
+    key = str(u["id"]) + ":" + field(body, "retry")
+    old = one(c, ORDER_QUERY + "where o.request_key=?", key)
+    if old:
+        require((pid, kind, test, priority) == tuple(old[k] for k in ("pid","kind","test","priority")),
+                "Order changed. Review existing orders.", 409)
+        return old
+    oid = c.execute("""insert into orders(pid,doctor,kind,test,priority,created,request_key)
+                       values(?,?,?,?,?,?,?)""", (pid, u["username"], kind, test, priority, stamp(), key)).lastrowid
+    ref = f"ORD-{oid:06}"
+    c.execute("update orders set ref=? where id=?", (ref, oid))
+    event(c, u, "Test ordered", ref, priority + " · " + test, pid)
+    return one(c, ORDER_QUERY + "where o.id=?", oid)
+
+
+@app.get(V + "/orders")
+def orders(page: int = 1, q: str = "", pending: bool = False, ctx=Depends(session)):
+    c, _ = ctx
+    term = q.strip().upper()
+    sql = ORDER_QUERY + """where (instr(upper(p.name),?) or p.mrn=? or p.ref=? or o.ref=?
+                            or s.ref=? or instr(upper(o.test),?)) """
+    if pending:
+        sql += "and o.sid is null and o.cancelled is null "
+    return listing(c, sql + "order by (o.sid is null and o.cancelled is null) desc, (o.priority='Urgent') desc, o.id desc",
+                   (term,) * 6, page)
+
+
+@app.post(V + "/orders/{id}/cancel")
+def cancel_order(id: int, body: dict, ctx=Depends(session)):
+    c, u = ctx
+    require(u["role"] == DOCTOR)
+    order = one(c, "select * from orders where id=? and sid is null and cancelled is null", id)
+    require(order, "Order already processed. Refresh orders.", 409)
+    require(order["doctor"] == u["username"])
+    c.execute("update orders set cancelled=? where id=?", (stamp(), id))
+    event(c, u, "Order cancelled", order["ref"], field(body, "reason", 200), order["pid"])
+    return {"ok": True}
+
+
 @app.get(V + "/patients/{id}")
 def profile(id: int, page: int = 1, ctx=Depends(session)):
     c, u = ctx
     require(u["role"] != LAB)
     p = patient(c, id)
     event(c, u, "Patient opened", p["ref"], pid=id)
-    return {**p, **listing(c, JOIN + "where s.pid=? order by s.id desc", (id,), page)}
+    pending = rows(c, ORDER_QUERY + """where o.pid=? and o.sid is null and o.cancelled is null
+                   order by (o.priority='Urgent') desc,o.id desc""", id)
+    return {**p, "pending": pending, **listing(c, JOIN + "where s.pid=? order by s.id desc", (id,), page)}
 
 
 @app.get(V + "/specimens")
@@ -492,7 +535,9 @@ def resolve(c, kind, value):
         )
     require(
         result and result["id"],
-        f"{kind.title()} not found. Check the code and try again.",
+        ("QR read, but this label is inactive. Check for a replacement label or a demo reset."
+         if HOSTED and re.fullmatch(r"[PS][.]1[.][A-Za-z0-9_-]{32}", value)
+         else f"{kind.title()} not found. Check the code and try again."),
         404,
     )
     return result["id"]
@@ -518,11 +563,27 @@ def scan(body: dict, ctx=Depends(session)):
 @app.post(V + "/checks")
 def checks(body: dict, ctx=Depends(session)):
     c, u = ctx
+    purpose = field(body, "purpose")
+    if purpose == "Received at lab":
+        require(u["role"] == LAB)
+        c.execute("delete from checks where expires<? or session=?", (time.time(), u["key"]))
+        sid = resolve(c, "specimen", field(body, "specimen"))
+        s = specimen(c, sid)
+        expected = one(c, "select * from orders where ref=? and cancelled is null",
+                       field(body, "order").upper())
+        require(s["status"] == "In transit" and not s["held"], "Specimen unavailable for receipt.", 409)
+        if not expected or expected["sid"] != sid or any(expected[k] != s[k] for k in ("pid","kind","test")):
+            event(c, u, "Mismatch", s["ref"], "Order mismatch", s["pid"], sid)
+            return {"match": False}
+        key = secrets.token_urlsafe()
+        c.execute("insert into checks values(?,?,?,?,?,?,?)",
+                  (key, u["key"], s["pid"], sid, s["version"], purpose, time.time() + 120))
+        event(c, u, "Order matched", s["ref"], expected["ref"], s["pid"], sid)
+        return {"match": True, "check": key}
     pid = resolve(c, "patient", field(body, "patient"))
     sid = None
     version = patient(c, pid)["version"]
-    purpose = field(body, "purpose")
-    require(purpose in ("Compare", "In transit", "Received at lab", "Release", "Register"),
+    require(purpose in ("Compare", "In transit", "Release", "Register"),
             "Invalid check purpose.", 422)
     c.execute(
         "delete from checks where expires<? or session=?", (time.time(), u["key"])
@@ -581,19 +642,25 @@ def save_result(c, u, body, sig, id):
 @app.post(V + "/specimens", status_code=201)
 def create(body: dict, ctx=Depends(session)):
     c, u = ctx
-    require(u["role"] != LAB)
+    require(u["role"] in (ADMIN, COL))
     saved, sig = retry(c, u, body, "register")
     if saved:
         return specimen(c, saved["sid"])
     pid = resolve(c, "patient", field(body, "patient"))
     consume(c, u, body, pid, None, patient(c, pid)["version"], "Register")
+    order = one(c, "select * from orders where ref=? and cancelled is null and sid is null",
+                field(body, "order").upper())
+    require(order and order["pid"] == pid, "Select a pending order for this patient.", 409)
+    for k in ("kind", "test"):
+        if k in body:
+            require(field(body, k) == order[k], "Specimen details conflict with the order.", 409)
     id = c.execute(
         "insert into specimens(pid,accession,kind,test,status,creator,created) values(?,?,?,?,?,?,?)",
         (
             pid,
             field(body, "accession").upper(),
-            field(body, "kind"),
-            field(body, "test"),
+            order["kind"],
+            order["test"],
             "Registered",
             u["username"],
             stamp(),
@@ -601,7 +668,8 @@ def create(body: dict, ctx=Depends(session)):
     ).lastrowid
     ref = f"SPC-{id:06}"
     c.execute("update specimens set ref=? where id=?", (ref, id))
-    event(c, u, "Registered", ref, pid=pid, sid=id)
+    c.execute("update orders set sid=? where id=?", (id, order["id"]))
+    event(c, u, "Registered", ref, order["ref"], pid, id)
     return save_result(c, u, body, sig, id)
 
 
@@ -638,6 +706,9 @@ def transition(id: int, body: dict, ctx=Depends(session)):
             422,
         )
         collector = field(body, "collector")
+        require(resolve(c, "patient", field(body, "patient")) == s["pid"],
+                "Patient mismatch. Collection blocked.", 409)
+        require(body.get("confirmed") is True, "Confirm identity before collection.", 422)
         c.execute(
             "update specimens set collector=?,collected=?,snapshot=? where id=?",
             (
@@ -669,6 +740,7 @@ def transition(id: int, body: dict, ctx=Depends(session)):
 @app.post(V + "/specimens/{id}/holds")
 def hold(id: int, body: dict, ctx=Depends(session)):
     c, u = ctx
+    require(u["role"] != DOCTOR)
     s = specimen(c, id)
     require(
         s["status"] not in terminal and s["version"] == body.get("version"),
@@ -814,6 +886,8 @@ def account(body: dict, ctx=Depends(session)):
     if body.get("id"):
         target = one(c, "select * from users where id=?", body["id"])
         require(target and target["id"] != u["id"])
+        require(not HOSTED or target["username"] not in ("doctor","collection","admin","lab"),
+                "Shared demo accounts must stay active.", 409)
         c.execute("update users set active=1-active where id=?", (target["id"],))
         c.execute("delete from sessions where uid=?", (target["id"],))
         event(c, u, "Disabled" if target["active"] else "Enabled", target["username"])
@@ -822,7 +896,7 @@ def account(body: dict, ctx=Depends(session)):
         password = field(body, "password", 128)
         username = field(body, "username").lower()
         require(
-            role in (ADMIN, COL, LAB) and len(password) >= 10,
+            role in (ADMIN, COL, LAB, DOCTOR) and len(password) >= 10,
             "Select a role and use at least 10 password characters.",
             422,
         )

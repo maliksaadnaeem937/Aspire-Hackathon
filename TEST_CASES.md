@@ -25,6 +25,9 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | 15 | Attempt administrative actions as lab staff and expire sessions | Deny unauthorized actions and require sign-in after expiry |
 | 16 | Fetch two pages, filter transit and supply a malformed day | Return distinct rows, matching totals and a date validation error |
 | 17 | Save valid and invalid time zones and request both export types | Preserve valid settings and log print and download requests separately |
+| 18 | Place, retry and cancel orders. Attempt unauthorized creation, altered tests and duplicate registration | Only doctors order. Only an active order for the selected patient can be used once |
+| 19 | Scan the wrong bedside patient and compare a tube with a different order after a successful check | Block collection and receipt, invalidate the earlier receipt check |
+| 20 | Upgrade a temporary v1 database twice | Existing QR tokens and specimen IDs still resolve, and historical orders appear once |
 
 ## Integration suites
 
@@ -33,9 +36,11 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | [API workflow](backend/test_flow.py) | Create two specimens, submit concurrent retries, compare, cancel, dispatch, receive, hold, release and complete. Revoke a QR and disable a staff account | Preserve associations and audit history. Refuse duplicate writes and inactive sessions |
 | [Lookup performance](backend/test_flow.py) | Make 100 in-process lookups over 1,000 seeded fictional records | Correct MRN for every lookup and p95 under one second |
 | [QR and mobile layout](tests/browser.cjs) | Download and upload both PNGs, read a simulated video stream, compare a wrong pair then a correct pair, switch accounts at 390 px | Return the right records, stop tracks, block mismatch, accept the correct pair and show lab reception |
-| [Lifecycle](tests/lifecycle.cjs) | Register a patient and specimen as collection staff, record collection, dispatch, sign in as lab, receive and finish | Complete the specimen and remove label export actions |
+| [Lifecycle](tests/lifecycle.cjs) | Use independent Admin, Doctor, Collection and Lab contexts. Order, scan at bedside, dispatch, reject a mismatched order check and receive with a specimen QR alone | Complete the specimen and remove label export actions |
 | [Administration](tests/admin.cjs) | Create and toggle a staff account, update facility, check audit and reports, simulate camera denial and print callback, upload JPEG and a two-code PNG | Reflect the changes, prepare the print image, recover via upload and reject ambiguous input |
 | [Browser edge cases](tests/edge.cjs) | Try a missing ID, abort a lookup, recover, upload oversized input, switch simulated cameras, stop and navigate away | Clear stale results, allow retry, stop all tracks and retain keyboard focus visibility on the narrow dashboard |
+
+The [hosted preview suite](tests/render.cjs) checks cross-device QR lookup, independent sign-out, refresh and idle timeout on the [temporary Render build](DEPLOY.md#test-the-single-service-image-locally).
 
 ## Manual checks still required
 

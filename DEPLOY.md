@@ -16,10 +16,9 @@ The [Blueprint](render.yaml) uses the [root Dockerfile](Dockerfile), health path
 ## Judging tips
 
 - Open the app a few minutes before the presentation. While a judge has the signed-in Dashboard or Reception visible, the browser fetches current data every five minutes. This pauses for hidden tabs and dialogs. Refresh requests do not extend the 15-minute staff session. There is no unattended ping job.
-- Each browser profile has an independent SQLite copy with eight patients and 24 specimens. Use the same browser to sign out and switch roles. Different browsers or private windows will not see each other's edits. For a phone demo, create and upload the QR on the same phone. A new browser profile starts fresh.
-- The QR represents a record in the current demo. Use an image saved from that same workspace. Do not use real hospital codes. On a single device, upload the saved image instead of pointing a camera at its own screen.
-- Workspace cookies are browser-session cookies. Hosted workspaces expire after six hours without database activity or when the host loses its temporary files. The demo allows up to 128 simultaneous workspaces. A new login creates a fresh copy if the previous workspace has expired.
-- Render Free can sleep after 15 minutes without incoming traffic. Waking may take about a minute. Sleep, restart or redeploy can erase the SQLite files, including edits and sessions. Reopen the app and sign in for a fresh seeded workspace. Earlier downloaded QR tokens may no longer work. Do not rely on periodic requests to preserve records.
+- One FastAPI service uses a shared SQLite file for all signed-in browsers. No pairing is needed. Sign in on a second device using the same service URL and scan the first device’s label. Use only fictional data because anyone with the demo logins can see it.
+- Run a single service instance. Keep separate role sessions on different devices or browser profiles. Refresh an open list to see another user's latest changes.
+- Render Free can sleep after 15 minutes without incoming traffic. Waking may take about a minute. Sleep, restart or redeploy can erase the SQLite files, including edits and sessions. Reopen the app and sign in for a fresh seeded database. Earlier downloaded QR tokens may no longer work. Do not rely on periodic requests to preserve records.
 - Keep the local Compose version as a persistent, offline presentation backup. Check the free workspace's remaining hours, bandwidth and build usage in the Render dashboard.
 
 ## Test the single-service image locally

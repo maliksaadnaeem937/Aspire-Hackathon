@@ -2,46 +2,73 @@ import React, { useEffect, useRef, useState } from "react";
 import { Camera, Upload, Keyboard, SwitchCamera, ScanLine } from "lucide-react";
 import { Button } from "./ui";
 
-// Browser-native detection can report multiple symbols. On other platforms
-// check both halves of a sheet as well as decoding the full image.
-async function checkSheet(file: File) {
-  const img = await createImageBitmap(file);
-  try {
-    if (img.width * img.height > 20000000) throw Error();
-    const Detector = (window as any).BarcodeDetector;
-    if (Detector && (await Detector.getSupportedFormats()).includes("qr_code")) {
-      const matches = await new Detector({ formats: ["qr_code"] }).detect(img);
-      if (matches.length > 1) throw Error();
-      return;
+// Read from source pixels rather than the CSS-scaled preview.
+async function decoder() {
+  const { BinaryBitmap, DecodeHintType, HybridBinarizer, HTMLCanvasElementLuminanceSource, QRCodeReader } =
+    await import("@zxing/library");
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", {willReadFrequently:true})!;
+  const reader = new QRCodeReader();
+  const hints = new Map([[DecodeHintType.TRY_HARDER, true]]);
+  const pure = new Map([[DecodeHintType.PURE_BARCODE, true]]);
+  return (image: HTMLVideoElement | HTMLImageElement, w: number, h: number,
+          x = 0, y = 0, width = w, height = h) => {
+    canvas.width = width;
+    canvas.height = height;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(image, -x, -y, w, h);
+    const bitmap = new BinaryBitmap(new HybridBinarizer(new HTMLCanvasElementLuminanceSource(canvas)));
+    try {
+      return reader.decode(bitmap, hints).getText();
+    } catch {
+      // A tightly cropped, straight-on QR can have too little margin for finder detection.
+      try { return reader.decode(bitmap, pure).getText(); } catch { return undefined; }
     }
-    const { BinaryBitmap, HybridBinarizer, HTMLCanvasElementLuminanceSource, QRCodeReader } =
-      await import("@zxing/library");
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
-    const w = Math.round(img.width * scale);
-    const h = Math.round(img.height * scale);
-    const hasCode = (x: number, y: number, width: number, height: number) => {
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext("2d")!.drawImage(img, -x, -y, w, h);
+  };
+}
+
+async function readImage(file: File) {
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+    if (img.naturalWidth * img.naturalHeight > 20000000) throw Error();
+    const Detector = (window as any).BarcodeDetector;
+    let native: string | undefined;
+    if (Detector) {
+      let matches;
       try {
-        const source = new HTMLCanvasElementLuminanceSource(canvas);
-        new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(source)));
-        return true;
+        matches = await new Detector({ formats: ["qr_code"] }).detect(img);
       } catch {
-        return false;
+        // Some browsers expose BarcodeDetector without QR support.
       }
-    };
-    if (
-      (hasCode(0,0,w/2,h) && hasCode(w/2,0,w/2,h)) ||
-      (hasCode(0,0,w,h/2) && hasCode(0,h/2,w,h/2))
-    ) throw Error();
+      if (matches?.length > 1) throw Error();
+      native = matches?.[0]?.rawValue;
+    }
+    const decode = await decoder();
+    const scale = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const read = (x: number, y: number, width: number, height: number) =>
+      decode(img, w, h, x, y, width, height);
+    // A downloaded label has the QR on the left. Reject sheets even if
+    // both halves contain copies of the same code.
+    const left = read(0, 0, w / 2, h);
+    const right = read(w / 2, 0, w / 2, h);
+    const top = read(0, 0, w, h / 2);
+    const bottom = read(0, h / 2, w, h / 2);
+    if ((left && right) || (top && bottom)) throw Error();
+    const hits = new Set([native, read(0, 0, w, h), left, right, top, bottom].filter(Boolean));
+    if (hits.size !== 1) throw Error();
+    return [...hits][0]!;
   } finally {
-    img.close();
+    URL.revokeObjectURL(img.src);
   }
 }
 
-export default function Scanner({ kind, submit, busy, clear }: any) {
+export default function Scanner({ kind, autoDetect, submit, busy, clear }: any) {
+  const target = autoDetect ? "patient or specimen" : kind;
   const [mode, modeSet] = useState(0),
     [error, err] = useState(""),
     [live, setLive] = useState(false),
@@ -49,22 +76,16 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
   const [cameras, list] = useState<any[]>([]);
   const selected = useRef(""),
     stream = useRef<MediaStream | null>(null),
-    reader = useRef<any>(null),
+    preview = useRef<HTMLVideoElement>(null),
+    timer = useRef<number | undefined>(undefined),
     epoch = useRef(0),
     running = useRef(false);
   async function stop() {
     epoch.current++;
-    const r = reader.current;
-    const previous = stream.current;
+    window.clearTimeout(timer.current);
+    stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
-    reader.current = null;
-    try {
-      if (r?.isScanning) await r.stop();
-    } catch {
-      // The library may have detached the preview during a route change.
-    } finally {
-      previous?.getTracks().forEach((track) => track.stop());
-    }
+    if (preview.current) preview.current.srcObject = null;
     setLive(false);
   }
   useEffect(() => {
@@ -86,61 +107,58 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
     await stop();
     const e = epoch.current;
     try {
-      const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import(
-        "html5-qrcode"
-      );
-      if (epoch.current !== e) return;
-      const r = new Html5Qrcode("reader", {
-        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-        verbose: false,
-      });
-      reader.current = r;
       if (file) {
-        if (
-          !["image/jpeg", "image/png"].includes(file.type) ||
-          file.size > 5242880
-        )
+        if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5242880)
           throw Error();
-        await checkSheet(file);
-        if (epoch.current !== e) return;
-        const value = await r.scanFile(file, false);
+        const value = await readImage(file);
         if (e === epoch.current) submit(value, true);
-      } else {
-        let found = false;
-        await r.start(
-          id || { facingMode: "environment" },
-          { fps: 9 },
-          async (value) => {
-            if (found || epoch.current !== e) return;
-            found = true;
-            await stop();
-            submit(value, true);
-          },
-          () => {},
-        );
-        const video = document.querySelector<HTMLVideoElement>("#reader video");
-        const current = video?.srcObject instanceof MediaStream ? video.srcObject : null;
-        if (e !== epoch.current) {
-          if (r.isScanning) await r.stop().catch(() => {});
-          current?.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        stream.current = current;
-        setLive(true);
-        selected.current = r.getRunningTrackSettings().deviceId || "";
-        list(
-          (await navigator.mediaDevices.enumerateDevices()).filter(
-            (d) => d.kind === "videoinput",
-          ),
-        );
+        return;
       }
-    } catch {
+      const current = await navigator.mediaDevices.getUserMedia({
+        video: {
+          ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }),
+          width: { ideal: 1280 }, height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      const video = preview.current;
+      if (!video || e !== epoch.current) {
+        current.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream.current = current;
+      video.srcObject = current;
+      const [decode] = await Promise.all([decoder(), video.play()]);
+      if (epoch.current !== e) return;
+      setLive(true);
+      selected.current = current.getVideoTracks()[0]?.getSettings().deviceId || id || "";
+      let frame = 0;
+      const scan = () => {
+        if (epoch.current !== e) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          const scale = Math.min(1, (frame++ % 2 ? 720 : 1280) / Math.max(video.videoWidth, video.videoHeight));
+          const value = decode(video, Math.round(video.videoWidth * scale), Math.round(video.videoHeight * scale));
+          if (value) {
+            stop();
+            submit(value, true);
+            return;
+          }
+        }
+        timer.current = window.setTimeout(scan, 140);
+      };
+      scan();
+      const devices = await navigator.mediaDevices.enumerateDevices?.().catch(() => []);
+      if (epoch.current === e)
+        list(devices?.filter(d => d.kind === "videoinput") ?? []);
+    } catch (cause: any) {
       if (e === epoch.current) {
         await stop();
         err(
           file
-            ? "Use one clear QR code in a PNG or JPEG up to 5 MB."
-            : "Camera unavailable. Check permissions and HTTPS, or upload an image.",
+            ? "Use one clear QR code in a PNG or JPEG up to 5 MB and 20 megapixels. Try the original download or crop around the QR with its white border."
+            : /NotAllowed|permission denied/i.test(String(cause))
+              ? "Camera unavailable. Allow camera access in site settings, then try again or choose Upload."
+              : "Camera unavailable. Close other camera apps and open this site in an HTTPS browser, or choose Upload.",
         );
       }
     } finally {
@@ -169,11 +187,11 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
         ))}
       </div>
       <div className={mode === 0 ? "preview" : "hidden"}>
-        <div id="reader" />
+        <video id="reader" ref={preview} muted playsInline className={live ? "" : "hidden"} />
         {!live && (
           <>
             <ScanLine size={54} />
-            <p>Center a {kind} QR code in the frame</p>
+            <p>Center a {target} QR code in the frame</p>
           </>
         )}{" "}
         {live && <i />}
@@ -209,7 +227,8 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
       ) : mode === 1 ? (
         <label className="drop">
           <Upload />
-          Upload a {kind} QR image<small>PNG or JPEG up to 5 MB</small>
+          {working ? "Reading QR…" : "Upload a " + target + " QR image"}
+          <small>PNG or JPEG up to 5 MB</small>
           <input
             type="file"
             disabled={busy || working}

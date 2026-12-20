@@ -195,7 +195,7 @@ export function Login({ submit, busy, error }: any) {
           </small>
           <h1>Welcome back</h1>
           <p>{process.env.NEXT_PUBLIC_RENDER_DEMO === "1"
-            ? "Temporary demo. Use the same browser for all roles. Records reset after server restarts."
+            ? "Shared demo. Everyone can see these records. Use fictional details only. Records reset on restart."
             : "Sign in to your laboratory workspace."}</p>
           <label>
             Username
@@ -224,14 +224,14 @@ export function Login({ submit, busy, error }: any) {
           <div className="demo">
             <strong>Try a demo account</strong>
             <div className="tabs">
-              {["admin", "collection", "lab"].map((v, i) => (
+              {["admin", "doctor", "collection", "lab"].map((v, i) => (
                 <button
                   type="button"
                   className={v === choice ? "selected" : ""}
                   key={v}
                   onClick={() => pick(v)}
                 >
-                  {["Admin", "Collection", "Lab"][i]}
+                  {["Admin", "Doctor", "Collection", "Lab"][i]}
                 </button>
               ))}
             </div>

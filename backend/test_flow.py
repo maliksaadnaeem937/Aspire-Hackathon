@@ -28,7 +28,7 @@ def ok(r):
     return r.json()
 
 
-a, c, l = map(login, ["admin", "collection", "lab"])
+a, c, l, doc = map(login, ["admin", "collection", "lab", "doctor"])
 patient = dict(name="Mira Example", dob="1994-03-08", mrn="0042")
 assert l.post("/patients", json=patient).status_code == 403
 p = ok(a.post("/patients", json=patient))
@@ -47,7 +47,10 @@ def check(client, target, sp, patient=p["ref"]):
 
 
 def new(i):
+    order = ok(doc.post("/orders", json=dict(patient=p["ref"], kind="Serum",
+                        test="Glucose", priority="Routine", retry=str(i))))
     data = dict(
+        order=order["ref"],
         patient=p["ref"],
         check=check(c, "Register", "")["check"],
         retry=str(i),
@@ -77,7 +80,7 @@ def change(client, s, status, **values):
 
 
 t = change(a, t, "Cancelled", reason="Correction")
-s = change(a, s, "Collected", collector="C-01", collected="2026-01-15T09:25:00Z")
+s = change(a, s, "Collected", patient=p["ref"], confirmed=True, collector="C-01", collected="2026-01-15T09:25:00Z")
 url = f"/specimens/{s['id']}"
 assert not check(c, "In transit", s["ref"], "PAT-000001")["match"]
 assert (
@@ -89,7 +92,7 @@ assert (
 )
 s = change(c, s, "In transit", check=check(c, "In transit", s["ref"])["check"])
 s = change(
-    l, s, "Received at lab", check=check(l, "Received at lab", s["ref"])["check"]
+    l, s, "Received at lab", check=ok(l.post("/checks", json=dict(purpose="Received at lab", order=s["order_ref"], specimen=s["ref"])))["check"]
 )
 s = ok(l.post(url + "/holds", json=dict(version=s["version"], reason="Review")))
 assert a.get(f"/codes/{s['code']}/png").status_code == 409

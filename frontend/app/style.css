@@ -1005,3 +1005,24 @@ footer {
     width: 100%;
   }
 }
+.demo .tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.order-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.order-line > div:first-child {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.order-line .urgent {
+  color: #ab4119;
+  font-weight: 700;
+}
