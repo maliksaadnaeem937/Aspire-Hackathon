@@ -1,6 +1,6 @@
 # Deploy SpecimenSafe to Render Free
 
-This configuration runs the exported Next.js interface and FastAPI in one Docker web service. Judges need only a browser. Use fictional information exclusively. No database service, disk, worker or paid plan is required.
+This configuration runs the exported Next.js interface and two FastAPI processes in one Docker web service. Judges need only a browser. Use fictional information exclusively. No database service, disk, worker or paid plan is required.
 
 ## Publish from GitHub
 
@@ -9,9 +9,16 @@ This configuration runs the exported Next.js interface and FastAPI in one Docker
 3. Alternatively choose **New → Blueprint**, connect **maliksaadnaeem937/Aspire-Hackathon**, choose **main** and use the root **render.yaml**. Name the Blueprint **specimensafe-demo**.
 4. Review the plan. You should see exactly one Docker web service on **Free**. If a paid plan appears, stop and recheck the Blueprint selection. Choose **Deploy Blueprint** or the equivalent confirmation in the deploy-button flow.
 5. Wait for the service to show **Live**. Open its assigned HTTPS address from the service dashboard. Add **/health** to the address to check for a successful JSON response.
-6. Open the service in a private browser window. Sign in as Collection, create a fictional patient, generate a sample label and upload it to Scan QR. Share the service's HTTPS URL with the judges. The Render setup link is for the organizer only.
+6. Open the service in a private browser window. Run the checks below before sharing the HTTPS URL with judges.
 
 The [Blueprint](render.yaml) uses the [root Dockerfile](Dockerfile), health path /health and the port supplied by Render. Keep SECURE_COOKIE set to 1. The shared demo password matches the role buttons. Changing DEMO_PASSWORD requires typing the new value manually. Source changes do not automatically trigger a new service build. Choose **Manual Deploy → Deploy latest commit** on the web service to publish updates. Avoid redeploying during judging.
+
+## Verify a new deployment
+
+1. Open `/hospital`, sign in as Admin and check **Hospital API connected**. The public `/health` endpoint alone checks only the SpecimenSafe store.
+2. Find an existing fictional patient, download a fresh patient QR and check the full name, DOB, current age and MRN. Use a new image after a reset.
+3. Follow the [emergency demonstration](README.md#emergency-mode) as Doctor and Collection. Check the selected order and confirm the simulated collection. Verify the sticker shows age at collection and omits DOB. Compare the emergency print with the specimen download.
+4. Complete dispatch and lab receipt. Check that the doctor sees **Completed** and the portal reports zero queued updates. Use **Retry sync** if needed. Keep service interruption tests on the isolated local stack.
 
 ## Judging tips
 

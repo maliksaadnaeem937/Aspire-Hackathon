@@ -19,7 +19,7 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | 05 | Omit confirmation, change the patient or leave the test blank | Prevent registration and preserve the specimen count |
 | 06 | Retry an identical save, change its payload and reuse the accession | Return the same ID on retry and reject conflicting requests |
 | 07 | Supply collection before birth, in the future, without a time or offset, or without a collector | Return 422 and issue no QR |
-| 08 | Interrupt the audit write during collection and retry | Roll back the first operation and issue one code on recovery |
+| 08 | Interrupt the audit write during collection and retry | Roll back the first operation and issue one code on recovery. Verify the printed age reflects collection time |
 | 09 | Match correctly, then mismatch and attempt dispatch with the earlier check | Block dispatch, log mismatch and keep Collected status |
 | 10 | Expire a verification before dispatch | Require a fresh comparison |
 | 11 | Receive the same specimen in two lab sessions simultaneously | One success, one conflict and one receipt event |
@@ -28,7 +28,7 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | 14 | Interrupt QR rendering and replace a lost code | Allow rendering retry, preserve the specimen ID and reject obsolete exports |
 | 15 | Attempt administrative actions as lab staff and expire sessions | Deny unauthorized actions and require sign-in after expiry |
 | 16 | Fetch two pages, filter transit and supply a malformed day | Return distinct rows, matching totals and a date validation error |
-| 17 | Save valid and invalid time zones and request both export types | Preserve valid settings and log print and download requests separately |
+| 17 | Save valid and invalid time zones. Download the patient label the day before a birthday and print on the birthday | DOB stays fixed, age increases by one and the audit distinguishes both requests |
 | 18 | Place, retry and cancel orders. Attempt unauthorized creation, altered tests and duplicate registration | Only doctors order. Only an active order for the selected patient can be used once |
 | 19 | Scan the wrong bedside patient and compare a tube with a different order after a successful check | Block collection and receipt, invalidate the earlier receipt check |
 | 20 | Upgrade a temporary v1 database twice | Existing QR tokens and specimen IDs still resolve, and historical orders appear once |
@@ -46,11 +46,17 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | [Lookup performance](backend/test_flow.py) | Make 100 in-process lookups over 1,000 seeded fictional records | Correct MRN for every lookup and p95 under one second |
 | [QR and mobile layout](tests/browser.cjs) | Download and upload both PNGs, read a simulated video stream, compare a wrong pair then a correct pair, switch accounts at 390 px | Return the right records, stop tracks, block mismatch, accept the correct pair and show lab reception |
 | [Lifecycle](tests/lifecycle.cjs) | Use independent Admin, Doctor, Collection and Lab contexts. Order, scan at bedside, dispatch, reject a mismatched order check and receive with a specimen QR alone | Complete the specimen and remove label export actions |
-| [Administration](tests/admin.cjs) | Create and toggle a staff account, update facility, check audit and reports, simulate camera denial and print callback, upload JPEG and a two-code PNG | Reflect the changes, prepare the print image, recover via upload and reject ambiguous input |
+| [Administration](tests/admin.cjs) | Create and toggle a staff account, update facility, check audit and reports, simulate camera denial and print callback, upload JPEG and a two-code PNG | Reflect the changes, match patient preview DOB and age to the print image, recover via upload and reject ambiguous input |
 | [Browser edge cases](tests/edge.cjs) | Try a missing ID, abort a lookup, recover, upload oversized input, switch simulated cameras, stop and navigate away | Clear stale results, allow retry, stop all tracks and retain keyboard focus visibility on the narrow dashboard |
-| [Emergency Mode](tests/emergency.cjs) | Reject a specimen ID, upload Code 128, collect and reprint, then look up another MRN on mobile | Print the same sticker twice and clear the first patient |
+| [Emergency Mode](tests/emergency.cjs) | Reject a specimen ID, upload Code 128, collect and reprint, then look up another MRN on mobile | Print the same sticker twice with full name and age but no DOB, then clear the first patient |
 
 The [hosted preview suite](tests/render.cjs) checks cross-device QR lookup, independent sign-out, refresh and idle timeout on the [temporary Render build](DEPLOY.md#test-the-single-service-image-locally).
+
+## Live demonstration evidence
+
+On the hosted deployment of [d43d19c](https://github.com/maliksaadnaeem937/Aspire-Hackathon/commit/d43d19c), the fictional Malik Ali case showed DOB 1997-07-18 and age 29 on the patient QR. Uploading the downloaded PNG in Emergency Mode retrieved the matching record. The whole blood CBC sticker showed name and age without DOB. The patient print image matched its download. The specimen print, reprint and downloaded images also matched each other.
+
+Repeat using a newly generated patient QR after a database reset. Compare age to the current facility date. Do not hard-code the historical age or generated IDs into a future test.
 
 ## Manual checks still required
 

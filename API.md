@@ -32,9 +32,20 @@ Use the same origin as the UI with prefix `/api/v1`. JSON requests use Content-T
 
 Use numeric internal IDs in path parameters. A PAT- or SPC- reference is used for manual lookup. Use one random retry key per logical registration or transition and retain it on network retry. Reusing a key with altered data returns a conflict. Lists return items and total with ten rows per page.
 
-Common errors include 401 for session expiry, 403 for permissions, 404 for unavailable records, 409 for conflicts, 422 for invalid fields and 503 for storage errors. A valid comparison with different linked patients returns a successful response with match false and no check. No scan changes specimen state.
+Common errors include 401 for session expiry, 403 for permissions, 404 for unavailable records, 409 for conflicts, 422 for invalid fields and 503 for storage errors or an unavailable hospital service. A valid comparison with different linked patients returns a successful response with match false and no check. No scan changes specimen state.
 
 The shared gateway authenticates staff and connects the two databases over HTTP. Each order describes a single specimen and accepts one registration. A second registration with a different retry key is refused. Status follows the linked specimen. Older specimens retain their original QR tokens and receive a historical order reference during schema migration.
+
+## Label data and export behavior
+
+Send the active numeric `code` ID and `action` of `Print` or `Download` to the authorized export route. The response is JSON. The browser fetches the active QR PNG and draws the readable fields around it. The audit event records the request only.
+
+| Route | Fields used by the browser |
+| --- | --- |
+| `POST /patients/{id}/exports` | `ref`, `name`, `dob`, `age`, `mrn` and `code`. Age is calculated in completed years on the facility date at export. |
+| `POST /specimens/{id}/exports` | `ref`, `name`, `age`, `mrn`, `accession`, `kind`, `test`, `collected`, `collector` and `code`. The renderer omits DOB even if the response includes it. |
+
+Patient profiles include DOB and current age. Emergency lookup returns age and omits DOB. New specimen snapshots retain the collection age. For older specimens without a saved age, the API calculates it from DOB and collection time in the facility time zone. Reprinting does not allocate another specimen.
 
 ## Hospital integration
 

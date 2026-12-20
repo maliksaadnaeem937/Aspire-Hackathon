@@ -48,6 +48,17 @@ Imagine **Iris Sample** arrives with a hospital wristband and a doctor requests 
 
 If a save times out, check specimen history before starting over. Choose **Next patient** to clear the screen when finished.
 
+## What appears on each label
+
+| Label | Human-readable information | When age is calculated |
+| --- | --- | --- |
+| Patient wristband | Full name, patient ID, DOB, age and MRN | At preview or export, using the facility date |
+| Tube sticker | Full name, age, MRN, specimen ID, accession, specimen type, test, collection time and collector. DOB is omitted. | At collection, so reprints retain the original age |
+
+**Example from the live demo.** Malik Ali’s wristband showed DOB `1997-07-18` and age 29. The CBC tube showed Malik Ali and age 29 without DOB. The patient PNG opened the correct record in Emergency Mode. Both labels matched their respective browser print images.
+
+To repeat the check, open a fictional patient and compare **Patient QR → Download** with **Print**. Generate a sticker in Emergency Mode. Compare **Print again** with **Open specimen → Download**. An existing PNG stays unchanged. Generate a new wristband image to see an updated age.
+
 ## Try a mismatch
 
 Use the fictional records already in the demo. This check takes about a minute and leaves the specimen status unchanged.
@@ -97,7 +108,7 @@ Sign in as **Admin** and select **Hospital portal → Register patient**. Use th
 | Date of birth | 2002-05-15 |
 | Medical record number (MRN) | `DEMO-98765` |
 
-Check the details, tick the confirmation box and select **Confirm**. The profile should display a **Patient QR** and a `PAT-` ID. Select **Download** and open the PNG in a separate window. It represents the patient's wristband.
+Check the details, tick the confirmation box and select **Confirm**. The **Patient QR** preview should show the full name, `PAT-` ID, DOB, current age and MRN. Select **Download** and open the PNG in a separate window. It represents the patient's wristband.
 
 ### 2. Place a doctor order on the laptop
 
@@ -168,7 +179,7 @@ Switch to **Admin**. Open **Audit log** to find the order, blocked mismatch and 
 
 - [ ] A laptop registration opened on the phone without pairing.
 - [ ] The doctor's urgent CBC order appeared for Collection.
-- [ ] The patient and tube received distinct QR labels.
+- [ ] The wristband shows DOB and current age. The tube has its own QR and shows age at collection without DOB.
 - [ ] A wrong patient blocked dispatch and the correct pair allowed it.
 - [ ] Lab staff received the tube using only the specimen QR and expected order.
 - [ ] The doctor saw **Completed** and the administrator could review the history.
@@ -241,10 +252,10 @@ docker compose run --rm --no-deps api python test_cases.py
 docker compose run --rm --no-deps api python test_flow.py
 ```
 
-The [test matrix](TEST_CASES.md) covers 25 API regression cases, the integration and performance suite, and five browser suites. The [hosted demo checks](tests/render.cjs) also verify cross-browser sharing and independent sign-out, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
+The [test matrix](TEST_CASES.md) covers 25 API regression cases, the integration and performance suite, and five browser suites and a hospital outage test. The [hosted demo checks](tests/render.cjs) also verify cross-browser sharing and independent sign-out, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
 
 ## Project documentation
 
-[Product requirements (PRD)](PRD.md) · [PRD as PDF](SpecimenSafe-PRD.pdf) · [Editable PRD in Word](SpecimenSafe-PRD.docx)
+[Product requirements v1.1](PRD.md) · [PRD as PDF](SpecimenSafe-PRD.pdf) · [Editable PRD in Word](SpecimenSafe-PRD.docx)
 
-[Specification](SpecimenSafe.md) · [PDF](SpecimenSafe.pdf) · [Editable Word document](SpecimenSafe.docx) · [API reference](API.md) · [Test cases](TEST_CASES.md) · [Hosting guide](DEPLOY.md)
+[Technical specification v1.1](SpecimenSafe.md) · [PDF](SpecimenSafe.pdf) · [Editable Word document](SpecimenSafe.docx) · [API reference](API.md) · [Test cases](TEST_CASES.md) · [Hosting guide](DEPLOY.md)

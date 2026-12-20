@@ -1,26 +1,28 @@
 # SpecimenSafe
-Web-based patient identification, blood specimen labeling and tracking
-Product and technical specification, version 0.4 for the RIC hackathon team
 
-The team observed staff manually labeling blood samples at RIC. In an emergency, someone copying patient details onto a label can transpose digits or carry the previous patient’s details forward. SpecimenSafe aims to reduce repeated typing while keeping staff responsible for checking the match.
+Product and technical specification, version 1.1
 
-## What a patient QR scan retrieves
-An authorized staff member can upload a patient QR image, use a built-in camera or type a patient ID. The website reads the reference and asks FastAPI for the matching SQLite record. Staff can then check the patient’s details and register a specimen without retyping the name or medical record number.
+## Emergency labeling at Rawalpindi Institute of Cardiology
 
-The demo uses fictional patients registered in SpecimenSafe. A QR image from RIC cannot retrieve hospital records on its own. That requires RIC’s code format, an approved data source and permission to access it. Unknown codes stop the lookup.
+Our team observed staff copying patient details onto blood tubes by hand even though emergency patients already had hospital barcodes. Each transcription takes time and creates another opportunity to mix up two records. We have no measured error rate or evidence of time savings at RIC.
 
-## Why there are two QR codes
-A patient has one active patient code. Each specimen has its own code. If Mira Example has two samples, scanning her patient code opens her record. Scanning the second specimen code opens only the second sample and its linked patient.
+SpecimenSafe lets a collector use an existing patient barcode to retrieve the hospital record, select the requested test and print a tube sticker on one screen. Staff need no second registration at the collection workstation.
 
-Scanning both codes lets the software compare their stored relationship. Staff still need to check the person and physical sample independently. A matching pair can be attached to the wrong sample.
+## What the integration does
 
-## Scope and evidence
-The [WHO guidelines on drawing blood](https://www.who.int/publications/i/item/9789241599221) describe the potential seriousness of clerical errors. The team has no measured RIC error rate or evidence of a clinical improvement. The evaluation will measure transcription, time and incorrect labels in simulations.
+The [simulated hospital portal](https://specimensafe.onrender.com/hospital) owns the fictional patient record, wristband token and doctor’s order. [SpecimenSafe](https://specimensafe.onrender.com/) reads the hospital API, tracks each specimen and reports the latest lab status back to the hospital. Each application has its own FastAPI service and SQLite database.
 
-Sections 1–5 describe the staff workflow. Sections 6–9 specify the software and data controls. Sections 10–11 cover testing and delivery. This is a design for a browser-based prototype. The implemented demo uses a shared database. Clinical validation remains pending.
+A patient has one active wristband QR. Every collected tube gets its own QR. Two tubes from the same person share a patient reference but have different specimen references. A scan looks up the record. Staff must explicitly confirm actions such as dispatch and receipt.
+
+## What a match establishes
+
+A match confirms the association stored in the system. It cannot verify the physical contents of a tube. Staff must independently check the person and sample. The lab records testing progress only. The demo produces no diagnostic results.
+
+Use fictional records only. The public accounts share one demonstration facility. The prototype has no access to RIC systems and no approval for patient care. A production integration would require an approved source, identifier mapping, access controls and device validation.
 
 # 1. Roles, navigation and dashboard
-Every staff member signs in with a named account. FastAPI checks permissions on each operation. The interface shows only the actions available to that role. The demo covers one fictional facility.
+
+The demo provides four shared role accounts. Each browser signs in separately. FastAPI checks permissions on each operation. The interface shows only the actions available to that role. The demo covers one fictional facility.
 
 | Role | Available actions |
 | --- | --- |
@@ -29,82 +31,92 @@ Every staff member signs in with a named account. FastAPI checks permissions on 
 | Collection staff | Register or find a patient, issue a patient QR, add a specimen, confirm collection, generate labels, compare records and dispatch a sample. |
 | Lab technician | Look up codes, compare records, receive or reject specimens and record testing progress. Patient details are limited to the information needed for the task. |
 
+## Where each role starts
+
+At the main site, Admin and Collection open Emergency Mode. Doctor opens the hospital portal and Lab opens the dashboard. Opening /hospital directly starts in the portal. Both interfaces share the browser session. Use a second browser profile or device to keep another role signed in.
+
 ## Pages and primary actions
-- Dashboard shows tasks for the current role. Collection staff see pending collections. Lab staff see incoming samples. Administrators see totals and recent exceptions.
+
+- Dashboard shows facility counts, a work queue and recent specimens. Open Reception for incoming tubes.
 - Patients provides registration, search, profile, patient QR and specimen history. The profile includes an “Add specimen” action for authorized roles.
 - Orders lists the requested tests, priority, patient, doctor and current processing status. Filter by pending orders or search by reference.
 - Specimens supports paginated lists, exact specimen ID search, date and status filters, label preview and a chronological history of changes.
-- Scan opens the camera, image upload and manual entry options. Verify compares two codes. Laboratory reception lists outstanding arrivals.
+- Scan QR opens the camera, image upload and manual entry options. Verify compares two codes. Laboratory reception lists outstanding arrivals.
 - Administration provides staff access controls, audit history, reports and facility settings. Keep record identifiers out of aggregate reports.
 
-## Dashboard definitions
-Show registered patients, today’s collections, specimens in transit, completions, rejections and mismatch events. Count unique specimens per transition and count each distinct comparison attempt once. Display the date range and facility time zone. Summarize the last seven days in a trend chart with a table alternative.
+## Monitoring
 
-# 2. Register or find a patient
-## Registration
-1. Search by exact patient ID or medical record number (MRN) before creating a patient. Allow authorized registration staff to search by name. Never preselect a result.
-2. Enter full name, birth date and MRN. Keep leading zeros. Reject future birth dates or duplicate MRNs. If name and birth date match an existing record, ask staff to review the match before continuing. Never merge records automatically.
-3. Review the details against a separate fictional case card. Save the patient and issue a permanent patient ID plus an active QR token. Record the creator and time.
-4. Show the patient profile. Offer “Show patient QR”, “Download QR” and “Add specimen”. A staff member can reuse the patient QR across visits until it is revoked.
+Reports summarize facility activity over seven days. Dashboard and Reception refresh periodically while visible. The hospital portal shows API availability, queued specimen updates and order status. Use Retry sync to request delivery after an interruption.
 
-## Example lookup result
-| Field | Fictional patient record |
+# 2. Identify the patient and select the order
+
+## Existing hospital record
+
+In Emergency Mode, choose Camera, Upload or Manual. Scan a patient QR or a horizontal Code 128 barcode containing a demo patient ID or medical record number (MRN). Manual entry accepts the patient ID or MRN. Keep leading zeros.
+
+The gateway requests the patient from the hospital API. Check the full name, age, patient ID and MRN against the fictional case. Select the intended pending order by its ORD reference, especially when several requests have the same test name. Choose Start over if any identifier differs. Failed lookups must clear the selection and cannot create patients.
+
+## New fictional record
+
+Only register a new patient when the hospital does not already have the record. As Admin or Collection, open Hospital portal, then Register patient. Supply full name, date of birth (DOB) and a unique MRN. The server rejects future birth dates and duplicate MRNs. Review a matching name and birth date before proceeding.
+
+The hospital assigns a PAT reference and a wristband QR. Open Patient QR and choose Download or Print. The preview and output show DOB and current age together. A saved PNG cannot update itself. Generate a fresh copy when the age changes.
+
+## Test requests
+
+| Request source | Required action |
 | --- | --- |
-| Patient ID | PAT-000123 |
-| Name | Mira Example |
-| Date of birth | 1994-03-08 |
-| MRN | DEMO-0042 |
-| Source | SpecimenSafe demo database |
+| Hospital doctor | Choose New test order, find the patient and select Place test order. Enter priority, specimen type and tests. Submit one order per tube. Only the ordering doctor may cancel a pending order with a reason. |
+| External request | For an urgent request made outside the app, Admin or Collection confirms the request, test and specimen type in Emergency Mode. The history distinguishes an external request from a doctor-entered order. Reuse any matching pending order. |
 
-## Returning patient
-Open “Find patient” and choose camera, upload or manual ID. A successful lookup shows the current registered details. Compare the full name, date of birth and MRN with the independent case card. Select “Confirm patient” only when they agree. A mismatch clears the selection and records the stop.
+Each order can cover multiple tests on one tube. Another tube requires a separate order. A cancelled or previously used order cannot register a new tube.
 
-If lookup fails, clear old results and offer another search. A failed scan must never create a patient automatically. Changing the selected patient clears any draft specimen after a warning. Use fresh confirmation for every new specimen.
+# 3. Collect and print the tube sticker
 
-# 3. Create a specimen and label
-## Test orders
-The doctor selects the patient and places one order per intended tube. The request specifies a specimen type, one or more test names and priority. A unique order reference follows that tube. A doctor can cancel their own pending order with a reason. An active order can be registered only once.
+## Emergency Mode
 
-## Collection workflow
-1. From the confirmed profile, choose “Add specimen”. Keep the name, MRN and birth date visible and read-only. FastAPI obtains these values from the patient record.
-2. Select the pending order and enter a unique accession. FastAPI copies the ordered type and tests. The demo assigns one accession per sample. Save as Registered to reserve a unique specimen ID.
-3. Scan the patient QR or independently enter the patient ID before collection. If identity matches, enter the collection date, time, time zone and collector ID. Reject missing values, a future time or a time before birth.
-4. Review the patient and sample together. Choose “Confirm collection and generate label”. FastAPI records the Collected status and issues the specimen QR. A retry returns the same committed result.
-5. Preview the label and choose “Download PNG” or “Print”. A second specimen starts with a blank form and receives a new ID. Reopening a label preserves its ID.
+Within two minutes of lookup, select the requested test and confirm the simulated patient, order, tube and collection. Choose Confirm & print sticker. The server assigns the accession and SPC reference, records the signed-in collector and current time, then marks the tube Collected. The browser opens the print dialog.
 
-## Example digital label
-| Field | Fictional example |
+Cancelling the dialog leaves the collection saved. Print again reuses the existing tube. Open specimen continues to verification. Next patient clears the screen. If a response times out, check specimen history before starting another request.
+
+## Standard collection
+
+From the patient profile, choose Add specimen. Select a pending order and supply a unique accession. Register specimen reserves an SPC reference and copies the requested type and tests. At Confirm collection, scan the wristband or enter an independent patient ID. Verify the collector and time, then choose Confirm & generate label. A mismatch blocks collection.
+
+## Patient QR and tube sticker
+
+| Printed field | Patient wristband and specimen sticker |
 | --- | --- |
-| Banner | DEMO ONLY |
-| Specimen ID | SPC-000456 |
-| Patient and MRN | Mira Example / DEMO-0042 |
-| Accession | ACC-107 |
-| Specimen and test | Whole blood / CBC |
-| Collected | 2026-01-15 09:25 UTC by C-01 |
-| QR contents | Opaque specimen token only |
+| Both labels | Demo warning, full name, MRN, human-readable reference and distinct QR. The QR contains a lookup token. |
+| Patient QR | PAT reference, DOB in YYYY-MM-DD format and current age in completed years, calculated in the facility time zone at generation. |
+| Tube sticker | SPC reference, age at collection, accession, type, tests, collection time and collector. Omit DOB. Reprints preserve the collection age across birthdays. |
 
-Keep the human-readable ID beside the QR. Preserve clear margins, avoid clipping names and show a single label in print preview. The example fields require RIC review before live use. A downloaded image may become stale. Retrieve the current status before acting on it.
+The fictional live test showed Malik Ali, DOB 1997-07-18 and age 29 on the patient label. The CBC tube showed Malik Ali and age 29 without DOB. Print and Download produced matching images for each label. The test verified browser output. Physical size, readability and adhesion still require testing on the intended printer and tube.
 
 # 4. Scan and compare QR codes
+
 ## Three ways to retrieve a record
+
 | Method | Browser behavior |
 | --- | --- |
 | Live camera | Request permission after “Start scanning”. Prefer the rear camera on phones. Show a preview, frame, stop button and camera switch where supported. |
-| Image upload | Decode one QR from a PNG or JPEG locally. Limit files to 5 MB for the demo. Reject unreadable or ambiguous images and offer another attempt. |
+| Image upload | Decode one QR from a PNG or JPEG locally. Limit files to 5 MB and 20 megapixels. Reject unreadable or ambiguous images and offer another attempt. |
 | Manual ID | Accept an exact PAT- or SPC- reference in its matching field. Preserve leading zeros. Submit through the same authorized lookup service. |
 
-On /scan-specimen, pause after the first detection. Ignore duplicate frames and outdated responses. Send only the decoded reference to FastAPI. Clear old results before a new lookup. Stop camera tracks after success, when switching cameras, on exit and on sign-out. Offer upload and manual entry if camera access fails.
+In Emergency Mode, also accept Code 128 for patient lookup. On /scan-specimen, pause after the first detection. Ignore duplicate frames and outdated responses. Send only the decoded reference to FastAPI. Clear old results before a new lookup. Stop camera tracks after success, when switching cameras, on exit and on sign-out. Offer upload and manual entry if camera access fails.
 
 ## Compare patient and specimen
+
 1. Open “Verify”. Obtain the expected patient independently from the patient QR or patient ID. Never populate this side from the specimen’s linked patient.
 2. Scan or enter the specimen separately. FastAPI resolves both records, validates their types and compares the selected patient ID with the specimen’s stored patient link.
 3. If they agree, display “Records match” with the specimen ID, patient details and current status. Require staff confirmation before any permitted transition.
 4. If they differ, show “Patient mismatch. Processing blocked.” Log the attempt, clear the prior authorization and require a fresh comparison. Do not offer an override or automatically change the specimen’s state.
 
-An unknown, expired or revoked code cannot authorize an action. A successful scan retrieves data only. It never records receipt, dispatch or completion by itself.
+An unknown or revoked code cannot authorize an action. A successful scan retrieves data only. It never records receipt, dispatch or completion by itself.
 
 # 5. Specimen lifecycle and exceptions
-Each transition requires a separate staff action. FastAPI checks role, current state and record version before saving. Store the previous state, new state, actor and time with each change.
+
+Emergency Mode combines registration and collection. Later transitions require separate staff confirmation. FastAPI checks role, current state and record version before saving. Store the previous state, new state, actor and time with each change.
 
 | Target state | Permitted action |
 | --- | --- |
@@ -118,88 +130,117 @@ Each transition requires a separate staff action. FastAPI checks role, current s
 | Cancelled | An administrator cancels a registered or collected specimen with a mandatory reason. Prevent dispatch. |
 
 ## Recovery and corrections
+
 Completed, rejected and cancelled records are final. Preserve their history and prevent new label exports. An authorized lookup of an existing code can show the final status. Never reuse an ID or silently change its patient link.
 
-If staff suspect a wrong label, stop work and report the issue. An explicit report places a hold on the specimen. A hold blocks movement and printing pending administrator review. Log the review outcome and reason. Release requires fresh identity checks. Any replacement needs a separate authorized accession and a new specimen.
+If staff suspect a wrong label, stop work and report the issue. An explicit report places a hold on the specimen. A hold blocks movement and printing pending administrator review. Log the review outcome and reason. Release requires fresh identity checks. A new tube requires a separate order and accession. Replacing a damaged QR on an existing tube revokes its old token and preserves the specimen ID.
 
-# 6. Web architecture and QR generation
-Run one FastAPI instance with one shared database per deployment. Browsers sign in separately and do not pair. Serve Next.js and route same-origin API requests to FastAPI. Keep the SQLite file outside public directories. Only the backend opens it.
+# 6. Web architecture and integration
+
+## Service boundaries
 
 | Component | Responsibility |
 | --- | --- |
-| Next.js and React | TypeScript pages for staff workflows. Use Tailwind CSS and shadcn/ui for responsive forms, tables, dialogs and status indicators. |
-| Browser scanner | Use ZXing on the browser’s video frames and uploaded images. Handle camera and file decoding locally. Never transmit camera frames or uploaded QR images. |
-| FastAPI | Validate input, authenticate staff, enforce permissions, resolve codes, compare records and control specimen transitions. |
-| Python QR service | Use qrcode with Pillow to render a high-resolution PNG on demand. Use a clear quiet zone, dark modules on white and test readability after resizing. |
-| SQLite | Own patient links, specimen state, token assignments, retry results and events. Apply migrations and enable foreign keys on every connection. |
+| Next.js and React | Provide the hospital portal and SpecimenSafe workspace. The browser assembles printable labels from authorized JSON and QR images. |
+| Browser scanner | Decode frames and uploaded files locally with ZXing and available browser support. Send the decoded reference for lookup. |
+| SpecimenSafe API | Authenticate staff, enforce roles, call the hospital API, compare records, track specimens and audit staff actions. Generate QR images with Python qrcode and Pillow. |
+| Hospital API | Issue patient references and tokens, resolve patients, store orders and accept lab updates. The service is private to the gateway. |
+
+## How the services exchange data
+
+The browser uses same-origin requests under /api/v1. The gateway sends authenticated JSON requests to HIS_URL. Configure the same HIS_KEY on both services. The browser never receives this key. Each service opens only its own database.
+
+On first contact the gateway imports existing demo patients, active wristband tokens and orders into an empty hospital database. A stored dataset identifier prevents accidental pairing with another populated hospital. Back up and restore the two volumes together.
+
+Specimen changes queue the latest status in the same local transaction. After saving, the gateway sends updates to the hospital. Acknowledged items leave the queue. The hospital checks the order, patient, type and test, then uses the specimen version to prevent late updates from replacing newer progress.
 
 ## QR format and storage
+
 Encode a version, record type and random opaque token. Keep names, medical details and human-readable IDs out of the QR payload. The printed ID remains available for manual lookup. Reject unrelated URLs, arbitrary text and the wrong record type.
 
 Generate each image from the stored active token. A download reuses that token. An authorized replacement revokes the old token and records the reason. Avoid public image folders and permanent PNG copies on the backend.
 
 ## Device requirements
+
 Image upload and manual entry support a camera-free demonstration. Browser printing is optional. For live camera access, use HTTPS on the demo phone or tablet. Localhost can be used on the development device. See [MDN browser camera requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
 
 # 7. SQLite data dictionary
-Use internal keys for relationships and unique text references for display. Preserve leading zeros. Store dates as YYYY-MM-DD and timestamps in UTC. Convert to the selected facility time zone for display.
 
-| Table | Essential fields and constraints |
+Use numeric keys for relationships, text references for display, YYYY-MM-DD for birth dates and UTC timestamps for events. The facility time zone determines the date for age calculations and reporting. The initial zone is Asia/Karachi.
+
+## Hospital service, hospital.db
+
+| Table | Purpose and constraints |
 | --- | --- |
-| users | id, unique username, password_hash, role, active. Preserve account references when staff leave. |
-| sessions | token_hash, user_id, last_seen_at, expires_at, revoked_at. Link every session to one user. |
-| patients | id, unique patient_ref, unique mrn, full_name, dob, active, version, created_by, created_at, updated_at. |
-| orders | id, unique ref, pid, doctor, kind, test, priority, created, unique sid once registered, cancelled, unique request_key. |
-| specimens | id, unique specimen_ref, patient_id, unique accession, specimen_type, test_name, collector_id, collected_at, status, held, version, label_snapshot, created_by, created_at, updated_at. |
-| qr_codes | id, unique token, patient_id or specimen_id, issued_at, revoked_at, reason_code. Require exactly one owner and at most one active token per owner. |
-| checks | id, session_id, patient_id, specimen_id, record versions, purpose, expires_at, used_at. Allow patient-only confirmation before registration. |
-| submissions | user_id, operation, retry_key, request_digest, result_ref. Make the user, operation and key combination unique. |
-| events | id, actor_id, patient_id, specimen_id, event_type, previous_state, new_state, outcome, reason_code, occurred_at. Permit missing links for unknown scans. |
+| source | Identifies the paired dataset. A different dataset cannot silently adopt this hospital. |
+| patients | Unique ref, MRN and current patient token. Stores full name, DOB, creator, creation time and version. |
+| orders | Unique reference and request key, patient ID, ordering source, type, test, priority, creation and cancellation times. |
+| lab | Specimen ID, unique specimen reference and order ID, last accepted status, version and update time. |
 
-## Integrity rules
-One patient can have many specimens. Require a valid patient foreign key and prevent deletion of linked records. Index specimen history by patient and date, reception by status and date, and events by time. Generate permanent PAT- and SPC- references on the server with unique constraints.
+## SpecimenSafe service, specimens.db
+
+| Table | Purpose and constraints |
+| --- | --- |
+| users, sessions | Staff accounts, password hashes, assigned roles and active flags. Session keys link to users and last activity. |
+| patients, orders | Local copies for relationships, history and labels. A unique specimen link limits each order to one tube. |
+| specimens | Unique reference and accession, patient link, test, type, status, hold flag, version, creator, collector, times and collection snapshot. |
+| codes | Exactly one patient or specimen owner. At most one active token per owner. Track issuance and revocation. |
+| checks, retries | Session, purpose, versions and expiry for single-use approvals. Retry keys map a staff request and digest to its saved specimen. |
+| events, facility | Actor, action, record links, detail and time. Facility settings supply the display name and time zone. |
+| integration, outbox | Dataset pairing and initialization state. One queue entry per specimen awaiting delivery. |
+
+New collections preserve age in the snapshot. Older records without a saved age use DOB and the recorded collection time to calculate it. The current patient age can therefore differ from the age on an earlier specimen.
 
 # 8. FastAPI contract
-Use JSON under /api/v1 except for PNG responses. Require authentication on every route except sign-in. Use internal IDs in route paths. Send QR tokens in request bodies and exclude them from logs.
 
-| Method and route | Purpose and response |
+The public API uses /api/v1, a session cookie and the x-specimensafe header set to 1 on writes. Use numeric IDs in paths and decoded references in request bodies. The [full API reference](https://github.com/maliksaadnaeem937/Aspire-Hackathon/blob/main/API.md) documents the compatibility aliases and private hospital routes.
+
+| Gateway route | Purpose |
 | --- | --- |
-| POST /sessions | Sign in and return role and session cookie. DELETE /sessions/current revokes the session. |
-| POST /patients | Register a patient and issue a QR token. Return 201 with patient reference and code access link. |
-| POST /patients/search | Search by MRN, patient ID or name. GET /patients/{id} returns the authorized profile and specimen history. |
-| POST /orders | A doctor places an order for a patient. GET /orders lists requests and their progress. POST /orders/{id}/cancel withdraws a pending request with a reason. |
-| POST /specimens | Accept patient ID, confirmation check, pending order, accession and retry key. Copy type and tests from the order. Return 201 with the registered specimen. |
-| GET /specimens | Return a paginated list. GET /specimens/{id} returns permitted details and status history. |
-| POST /scan | Resolve a typed reference or decoded token for the expected record type. Return authorized details and current status. |
-| POST /checks | Confirm patient selection, compare an independent patient and specimen for dispatch, or match a specimen against its expected order for receipt. Return a short-lived check ID only on success. |
-| POST /specimens/{id}/transitions | Check target status, version and any required check ID, collection fields or reason. Return updated status and label access when eligible. |
-| GET /codes/{id}/png | Return an authorized QR image. POST /specimens/{id}/exports records a print or download request and returns eligible label data. |
-| POST /specimens/{id}/holds | Report or resolve a hold with a reason. Restrict resolution to administrators. |
-| GET /events | Return paginated administrator audit history. GET /reports/summary returns aggregate counts. |
+| POST /sessions | Sign in. GET /me returns staff and facility details. DELETE /sessions/current signs out this browser. |
+| /hospital/patients | POST to register. POST /hospital/patients/search to find an existing record. GET /hospital/patients/{id} for a profile, pending orders and history. |
+| /hospital/orders | POST to place a doctor order. GET to search progress. POST /hospital/orders/{id}/cancel with a reason to cancel a pending request. |
+| POST /emergency/lookup | Resolve a patient token, ID or MRN. Return name, age, identifiers, pending orders and a two-minute check. |
+| POST /emergency/collect | Submit the lookup value, check, confirmation, type, test and order or external flag. Return the collected specimen. |
+| /specimens | POST to register through the standard path. GET to list. GET /specimens/{id} returns details and history. |
+| POST /scan and /checks | Resolve one reference or compare independently supplied records. Successful checks grant short-lived approval for a specific purpose. |
+| /specimens/{id} | POST to /transitions or /holds under this path. Include the version and any required verification, collection details or reason. |
+| GET /codes/{id}/png | Retrieve the active QR image. POST /codes/{id}/replace rotates a token with administrator approval. |
+| POST /patients/{id}/exports | Record Print or Download and return patient fields including DOB and current age. The corresponding specimen export supplies age at collection. |
+| GET /hospital/status | Retry pending updates and return availability, queue size and recent hospital order information. |
 
-Use 401 for expired sessions, 403 for forbidden actions, 404 for unknown authorized lookups, 409 for state conflicts, 422 for invalid fields and 503 for unavailable storage. Include a safe message and correlation ID.
+An unknown reference returns 404. A state conflict returns 409. A comparison of different patients can return HTTP 200 with match set to false. Never treat HTTP success alone as permission to proceed.
 
 # 9. Privacy and failure handling
+
 ## Protect patient information
+
 Use fictional records throughout development and demonstrations. Restrict each response to the current role. A QR token alone grants no access. Check authorization before disclosing whether a matching record exists.
 
 Use a maintained password hashing library, HTTP-only same-site cookies, secure transport for hosted demos and CSRF protection for writes. Revoke idle sessions after 15 minutes. Clear patient data on sign-out. Keep names, images, tokens and request bodies out of analytics and diagnostic logs.
 
 ## Handle interruptions safely
+
 | Event | Required behavior |
 | --- | --- |
 | Two staff submit together | Check the version and accession inside a write transaction. Commit the business change, event and retry result together. Reject competing updates. |
 | Response lost | Reuse the same retry key. Return the original result for an identical request. Reject changed input with that key. Confirm status before trying again. |
 | QR rendering fails | Reopen the saved record and render its existing token. Never issue a second specimen to repair an image. |
-| Missing record or outage | Clear old results, stop processing and offer retry. No offline approval or provisional label is permitted. |
+| Missing record or outage | Clear old results, stop processing and offer retry. A missing hospital connection blocks fresh patient lookups. Already saved lab updates remain queued. Retry every 30 seconds or use Retry sync. |
 | Stale identity check | Bind checks to the session, record versions and purpose. Expire after two minutes. Consume once and invalidate when selection changes. |
 | Old label or leaked code | Block revoked tokens. Require an administrator to authorize replacement. Prior downloads cannot be recalled. |
 
+## Cross-service recovery
+
+The hospital and specimen stores commit independently. An interrupted collection can leave a hospital order pending. Check both specimen history and pending orders before retrying. Reuse the request if it already exists.
+
 ## Audit trail
+
 Record account changes, lookups, registration, comparisons, mismatches, holds, transitions, token replacement and export requests. Record the print request separately from any claim of physical printing. Keep events append-only through the application. Use no-store responses for records and QR images.
 
 # 10. Acceptance tests
-Use fictional fixtures in an isolated database. Record the build, device, browser, expected outcome, actual result and evidence. All tests below are planned.
+
+Use isolated fictional data. The [test matrix](https://github.com/maliksaadnaeem937/Aspire-Hackathon/blob/main/TEST_CASES.md) separates automated checks from physical device and accessibility checks. Record the build, browser, expected behavior and evidence.
 
 | Case | Action and expected outcome |
 | --- | --- |
@@ -214,25 +255,32 @@ Use fictional fixtures in an isolated database. Record the build, device, browse
 | T9 | Check expired sessions, role restrictions, hold and release, reprints, account deactivation and report totals against audit events. |
 | T10 | Verify keyboard access, visible focus, non-color warnings, long names and 200% zoom. Decode downloaded labels and check optional print output where available. |
 
-## Proposed acceptance criteria
+## Label and recovery checks
+
+Check DOB and current age on the wristband before and after a birthday. Verify that tube exports retain age at collection and omit DOB. Stop the isolated hospital service, save a hold and verify that one queued update reaches the hospital on recovery.
+
+## Acceptance criteria
+
 Require all core workflows to pass. Mark untested devices and optional printing explicitly. For 100 local lookups across 1,000 fictional patients, target a 95th percentile below one second excluding image capture. Report observed results separately.
 
-# 11. Hackathon demo and delivery
-## Three-minute demonstration
-1. Register Mira Example, born 1994-03-08, with MRN DEMO-0042. Save her patient QR. Upload that image to retrieve her registered details and compare them with the case card.
-2. Create ACC-107 for whole blood and CBC. Confirm collection and save its specimen QR. Repeat for ACC-108, serum and glucose. Show both records under one patient.
-3. Select another Mira Example with MRN DEMO-0043 and birth date 1988-11-21. Scan the first specimen QR. Show the mismatch warning and blocked dispatch.
-4. Restart with the correct patient and sample. Confirm dispatch. Sign in as a lab technician, compare the pair again and confirm receipt. Show the updated timeline and mismatch count.
+# 11. Hackathon walkthrough and delivery
 
-## Build sequence
-| Phase | Deliverable |
+## Demonstrate one urgent CBC
+
+Use the [laptop and phone guide](https://github.com/maliksaadnaeem937/Aspire-Hackathon#laptop-and-phone-walkthrough) for the full sequence. The demo accounts share fictional data. Each browser signs in independently.
+
+| Workstation | Action and expected result |
 | --- | --- |
-| 1. Core application | Next.js pages, FastAPI sessions and roles, SQLite migrations, patient and specimen registration, QR generation and all three lookup methods. |
-| 2. Verification | Independent patient checks, mismatch blocking, duplicate protection, audit events and retry handling. |
-| 3. Laboratory | Explicit transitions, reception queue, exception handling, holds, cancellation and rejection. |
-| 4. Demonstration | Dashboard, reports, responsive layout, export and optional printing. Deliver setup instructions, configuration, API schemas and a test report. |
+| Laptop, Admin | Open the hospital portal. Find Iris Sample by MRN DEMO-0001. Download the patient QR. Show the full name, DOB and current age. Keep the PNG visible after sign-out. |
+| Laptop, Doctor | Place an urgent whole blood CBC for Iris. Note the exact ORD reference because other judges may have open orders for the same patient. |
+| Phone, Collection | In Emergency Mode, scan the patient QR. Check the returned identity and select the new order. Confirm the simulated collection and open the print dialog. Note the SPC reference. |
+| Laptop, Admin | Open the specimen by reference. Download the tube label. Check the name and age at collection. DOB must be absent. |
+| Phone, Collection | Open the specimen and choose Verify & dispatch. Try PAT-000007 with Iris’s tube. Confirm that dispatch is blocked. Start over, reopen the specimen and use Iris’s QR with the same tube. Confirm dispatch. |
+| Phone, Lab | In Reception select the expected arrival. Scan only the tube. Confirm receipt, start testing and mark it complete. |
+| Laptop, Doctor | Find the original order and verify Completed. In the hospital portal, check that no specimen updates are waiting. |
 
-## Decisions for RIC
-Confirm the hospital code format and data source, identity checks, accession rules, label fields, permissions, emergency procedures and retention policy. Confirm how lab staff obtain an independent patient reference. Review storage and concurrency before scaling.
+## Deployment and next decisions
 
-To evaluate the prototype, compare equivalent manual and QR tasks using fictional cases. Record correct labels, errors, stopped mismatches and median completion time. Clinical use requires separate authorization, integration testing and validation with RIC.
+Local Docker Compose uses three services and two persistent volumes. The hosted demo runs both APIs and the exported web interface in one container. Render storage is temporary. Recreate fictional records and download new labels after a reset.
+
+Before a pilot, review identifiers, exceptions, access, retention, printer dimensions and physical scans with RIC. Compare equivalent manual and QR tasks using fictional cases. Measure elapsed time, incorrect labels and blocked mismatches before making impact claims.

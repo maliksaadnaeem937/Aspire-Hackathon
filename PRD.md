@@ -1,6 +1,6 @@
 # SpecimenSafe product requirements
 
-Version 1.0, hackathon prototype
+Version 1.1, hackathon prototype
 
 ## Emergency labeling at RIC
 
@@ -27,7 +27,7 @@ The prototype has no connection to RIC and no approval for clinical use. It comp
 
 ### R1. Reuse the hospital identity
 
-Hospital staff can find an existing patient by name, patient ID or MRN. For a new fictional record, an administrator or collector enters a name, birth date and unique MRN in the hospital portal. Preserve leading zeros, reject future dates and request review for a matching name and birth date. The hospital issues a PAT reference and a wristband QR.
+Hospital staff can find an existing patient by name, patient ID or MRN. For a new fictional record, an administrator or collector enters a name, birth date and unique MRN in the hospital portal. Preserve leading zeros, reject future dates and request review for a matching name and birth date. The wristband QR label shows the PAT reference, full name, MRN, DOB and current age in completed years. Recalculate age at export using the facility date.
 
 ### R2. Select the requested test
 
@@ -45,7 +45,7 @@ On the same screen, require the selected test and confirmation of identity, tube
 
 An administrator or collector can instead supply a unique accession and register a tube against a pending order. Copy the ordered tests and specimen type. Reject wrong-patient, cancelled or used orders. Keep the tube Registered until staff independently scan or enter the patient ID, confirm identity and provide a valid collector and collection time.
 
-Both paths issue a distinct specimen QR at collection. The label carries a demo warning, patient name, MRN, specimen ID, accession, type, tests, collector and collection time. Emergency printing also includes age. Reprinting must reuse the active code. Replacement revokes the old code.
+Both paths issue a distinct specimen QR at collection. Show the demo warning, full name, age at collection, MRN, specimen ID, accession, type, tests, collector and collection time. Omit DOB on every tube sticker. Preserve the active code and collection age on reprint. Replacement revokes the old code.
 
 ## Verification and laboratory handoff
 
@@ -113,6 +113,7 @@ Use Open specimen to verify and dispatch the tube. First try the wrong patient, 
 | --- | --- |
 | Both workflows | Complete the emergency and standard paths with four roles. The hospital shows Completed for the correct tube and zero updates waiting. |
 | Barcode inputs | Read patient QR and horizontal Code 128 containing a demo ID or MRN in Emergency Mode. Support camera, upload and manual fallback. |
+| Label contents | Patient preview, print and download show DOB and current age. Both tube workflows show age at collection without DOB, including after a birthday. |
 | Label recovery | Cancelling print leaves the tube Collected. Print again reproduces the sticker without creating another tube. |
 | Incorrect identity | Block a wrong patient at dispatch and a wrong tube at receipt. Log each mismatch and allow a verified retry. |
 | Concurrency | Two simultaneous receipt attempts produce one receipt. |
