@@ -1,8 +1,8 @@
 # SpecimenSafe
 
-**[Watch the demo (1:54)](https://cdn.jsdelivr.net/gh/maliksaadnaeem937/Aspire-Hackathon@aa5108fd85cd0dc5c4fbe08c213296983332a48c/SpecimenSafe-Hackathon.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
+**[Watch the final demo (3:52)](https://cdn.jsdelivr.net/gh/maliksaadnaeem937/Aspire-Hackathon@707d59df0a0f67053a4cc61e7ad389548e9a6ca8/SpecimenSafe-Final.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
 
-[Download the MP4 from GitHub](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Hackathon.mp4)
+[Download the final MP4](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Final.mp4) · [View the architecture diagram](#architecture)
 
 **Scan the patient's existing hospital barcode, select the requested test and print a tube sticker on one screen.**
 
@@ -223,6 +223,8 @@ Open [SpecimenSafe on localhost](http://localhost:3140). The first startup creat
 Open the [hospital portal](http://localhost:3140/hospital) to register patients, place orders or review lab updates. Local data persists in the paired `specimensafe_records` and `specimensafe_hospital_records` volumes. Back up and restore them together.
 
 ## Architecture
+
+[![The web app connects to the SpecimenSafe API, which exchanges patient records, orders and status updates with the simulated hospital API. Each service has its own SQLite database.](SpecimenSafe-Architecture.png)](SpecimenSafe-Architecture.png)
 
 | Component | Implementation |
 | --- | --- |
