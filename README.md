@@ -1,23 +1,52 @@
 # SpecimenSafe
 
-**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Emergency Mode](#emergency-mode) · [Laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
+**[Open SpecimenSafe](https://specimensafe.onrender.com/)** · [Open the hospital portal](https://specimensafe.onrender.com/hospital) · [Demo credentials](#demo-credentials) · [Emergency Mode](#emergency-mode) · [Laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
-At Rawalpindi Institute of Cardiology (RIC), our team saw staff label blood tubes by hand even though emergency patients already had hospital barcodes. SpecimenSafe lets staff scan the existing barcode, retrieve the patient’s details, select the requested test and print a tube sticker on one screen.
+**Scan the patient's existing hospital barcode, select the requested test and print a tube sticker on one screen.**
 
-The **simulated hospital portal** manages fictional patients, wristbands and doctor orders. **SpecimenSafe** checks the patient against the tube before dispatch and sends lab progress back to the hospital. Each system has its own FastAPI service and SQLite database.
+## The problem we observed at RIC
 
-**For judges** — Sign in as **Collection** to try [Emergency Mode](#emergency-mode), or as **Admin** for the [one-minute mismatch check](#try-a-mismatch). Use fictional data only. The first visit after inactivity may take about a minute.
+At Rawalpindi Institute of Cardiology (RIC), our team saw staff label blood tubes by hand even though emergency patients already had hospital barcodes. When a patient is waiting for an urgent test, copying a name or medical record number (MRN) onto a tube takes time and creates another opportunity to mix up two patients.
 
-The live demo is deployed separately from GitHub. If Emergency Mode is missing, [run the latest version locally](#run-locally).
+**Why register someone again just to label a sample?** SpecimenSafe uses the barcode to look up the existing hospital record. The collector checks the person's details, selects the doctor's order and prints a sticker with a unique code for that tube. The goal is to reduce transcription work and catch mismatches before dispatch. We have not measured time savings or error rates at RIC.
+
+### How the two systems work together
+
+| At the hospital | What happens in the demo |
+| --- | --- |
+| A patient already has a wristband | The **simulated hospital portal** stores their record, issues the patient QR and records the doctor's test order. |
+| The collector scans the wristband | **SpecimenSafe** asks the hospital API for the patient and pending orders. The collector sees the name, age and MRN without retyping them. |
+| A tube needs a label | SpecimenSafe creates a separate specimen ID and printable QR sticker for the selected order. One patient can have multiple tubes, each with its own code. |
+| The tube leaves for the lab | Staff scan the wristband and tube separately. A mismatch blocks dispatch and appears in the audit history. |
+| The lab receives the tube | The technician compares the tube with the expected order. The doctor can follow testing progress in the hospital portal without the patient going to the lab. |
+
+Each system has its own FastAPI service and SQLite database. They exchange records through [REST APIs](API.md). The hospital simulator stands in for RIC's system. **The demo has no access to real hospital records. Use fictional data only.**
 
 ## Emergency Mode
 
-Use **Admin** or **Collection** to label a tube for an existing fictional patient without repeating registration. SpecimenSafe looks up the record through the simulated hospital API. It has no connection to RIC.
+### Try the emergency case without registering a patient
 
-1. Open **Emergency Mode**. Scan or upload a patient QR or horizontal Code 128 barcode containing a demo patient ID or MRN. For a quick check, choose **Manual** and enter `DEMO-0001`.
-2. Check the name, age and MRN. Choose a pending doctor order. For a simulated request made outside the app, choose **External request · Urgent**, enter a test such as CBC and select the requested specimen type. External requests are recorded separately from doctor-entered orders.
-3. Confirm the fictional identity and collection within two minutes, then choose **Confirm & print sticker**. Select the label printer and paper size in the browser dialog. Cancelling the dialog leaves the tube collected. **Print again** reuses the same specimen.
-4. Choose **Open specimen** to continue verification and dispatch as Collection, or **Next patient** to clear the screen. If a save times out, check specimen history before starting over.
+Imagine **Iris Sample** arrives with a hospital wristband and a doctor requests an urgent complete blood count (CBC). Use a laptop as the hospital workstation and a phone as the collection workstation. The [role buttons](#demo-credentials) fill in the demo credentials. The first visit after inactivity may take a minute.
+
+1. **Find the existing wristband.** On the laptop, open the [hospital portal](https://specimensafe.onrender.com/hospital) as **Admin**. Open **Patients**, search for `DEMO-0001` and select **Iris Sample**. Under **Patient QR**, choose **Download**. Open the PNG separately so it stays visible after sign-out.
+2. **Request the test.** Sign out and choose **Doctor**. Select **New test order**, search for `DEMO-0001`, open Iris's profile and select **Place test order**. Choose **Urgent**, **Whole blood** and `CBC`. Select **Submit order** and note the new `ORD-` reference. Other judges may have orders for the same patient.
+3. **Scan instead of retyping.** On the phone, open [SpecimenSafe](https://specimensafe.onrender.com/) as **Collection**. Emergency Mode opens automatically. Choose **Camera → Start scanning**, allow access and point at the laptop's patient QR. Alternatively, use **Upload** with the PNG or **Manual** with `DEMO-0001`.
+4. **Check the record.** Confirm the screen shows Iris Sample, her age, `PAT-000001` and MRN `DEMO-0001`. Under **Test request**, select the CBC order with your exact `ORD-` reference. If the details differ, choose **Start over**.
+5. **Generate the tube sticker.** Within two minutes of lookup, tick the simulated collection confirmation and select **Confirm & print sticker**. Choose a label printer or cancel the dialog to demo without hardware. The tube stays **Collected** either way. Note the new `SPC-` ID. **Print again** reuses the same tube.
+6. **Follow the tube to the lab.** Tap **Open specimen**. [Display both labels on the laptop](#6-prepare-both-labels-on-the-laptop). For this Iris case, use **`PAT-000007` (Zara Sample)** as the deliberately wrong patient in step 7. Then use Iris's QR and the new tube QR for steps 8–12. The doctor should see **Completed** against the original order after the lab finishes.
+
+<img src="docs/emergency-mode.png" width="320" alt="Emergency Mode on a phone showing a fictional patient's name and age, the selected urgent CBC order and the Confirm and print sticker button">
+
+*A separate fictional case from our live walkthrough. Your order and specimen IDs will differ.*
+
+**Other ways to try the demo**
+
+- **One device** — Use the same browser, switch roles and enter the MRN manually. Emergency Mode also accepts a horizontal Code 128 barcode containing the demo patient ID or MRN.
+- **Request made outside the app** — Choose **External request · Urgent** only for a simulated external request. Enter the requested test and specimen type. If a matching doctor order already exists, select it instead.
+- **Start with a new fictional patient** — Follow the [full laptop and phone walkthrough](#laptop-and-phone-walkthrough). Registration there simulates the hospital issuing the original wristband.
+- **Only a minute to spare** — Try the [mismatch check](#try-a-mismatch) without creating any records.
+
+If a save times out, check specimen history before starting over. Choose **Next patient** to clear the screen when finished.
 
 ## Try a mismatch
 
@@ -108,7 +137,7 @@ Switch from **Doctor** to **Admin**. Open **Specimens**, search for your exact `
 
 ### 7. Test a mismatch before dispatch
 
-On the phone, select **Verify & dispatch**. For a deliberate mismatch, choose **Manual**, enter `PAT-000001` (Iris Sample) and tap **Find patient**. Then scan **your new specimen QR** from the laptop.
+On the phone, select **Verify & dispatch**. For a deliberate mismatch, choose **Manual** and enter a different patient's ID. Use `PAT-000001` (Iris Sample) for Ahmed's tube or `PAT-000007` (Zara Sample) for Iris's tube. Tap **Find patient**, then scan **your new specimen QR** from the laptop.
 
 You should see **Patient mismatch. Processing blocked.** There should be no dispatch confirmation. The specimen should remain **Collected**. Select **Start over**, then reopen your specimen through **Specimens** and choose **Verify & dispatch** again.
 
