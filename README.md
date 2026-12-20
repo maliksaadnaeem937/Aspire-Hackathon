@@ -1,5 +1,9 @@
 # SpecimenSafe
 
+**[Open the live SpecimenSafe demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials)
+
+Judges can choose **Admin**, **Collection** or **Lab** and select **Sign in**. No installation is needed. The first visit after inactivity may take about a minute.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fmaliksaadnaeem937%2FAspire-Hackathon)
 
 [Free Render deployment guide](DEPLOY.md) · Organizers deploy once and share the assigned HTTPS link. Judges can use a browser without Docker. Hosted data is temporary and isolated by browser.
