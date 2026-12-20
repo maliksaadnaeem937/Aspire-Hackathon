@@ -1,0 +1,12 @@
+services:
+  api:
+    image: specimensafe-api
+    environment:
+      DATABASE: /tmp/browser.db
+      DEMO_PASSWORD: 'DemoSafe!42'
+      SECURE_COOKIE: '0'
+    volumes: !reset []
+  web:
+    image: specimensafe-web
+    ports: !override
+      - "127.0.0.1:3141:3000"

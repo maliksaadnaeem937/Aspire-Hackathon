@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.log
+*.db*
+node_modules/
+.next/
+__pycache__/
+test-results/

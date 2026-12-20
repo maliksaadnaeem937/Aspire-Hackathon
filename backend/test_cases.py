@@ -1,0 +1,194 @@
+"""Independent API acceptance cases. Run as a separate process in the API image."""
+import concurrent.futures
+import os
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+temp = tempfile.TemporaryDirectory()
+template = os.path.join(temp.name, "seed.db")
+os.environ.update(DATABASE=template, DEMO_PASSWORD="QA-only-123!", SECURE_COOKIE="0")
+import main
+
+
+class SpecimenCases(unittest.TestCase):
+    def setUp(self):
+        main.DB = os.path.join(temp.name, self._testMethodName + ".db")
+        shutil.copyfile(template, main.DB)
+        self.admin = self.login("admin")
+
+    def login(self, name):
+        client = TestClient(main.app, base_url="http://testserver/api/v1",
+                            headers={"x-specimensafe": "1"})
+        self.addCleanup(client.close)
+        response = client.post("/sessions", json={
+            "username": name, "password": os.environ["DEMO_PASSWORD"]})
+        self.assertEqual(response.status_code, 200)
+        return client
+
+    def get(self, path):
+        result = self.admin.get(path)
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    def post(self, path, expected=200, client=None, **body):
+        result = (client or self.admin).post(path, json=body)
+        self.assertEqual(result.status_code, expected, result.text)
+        return result.json()
+
+    def check(self, client, target="In transit", patient=3, specimen=3):
+        return self.post("/checks", client=client, purpose=target,
+                         patient=f"PAT-{patient:06}", specimen=f"SPC-{specimen:06}")
+
+    def draft(self):
+        patient = "PAT-000001"
+        key = self.post("/checks", patient=patient, purpose="Register", confirmed=True)
+        return dict(patient=patient, check=key["check"], accession="A-123",
+                    retry="create-01", kind="Serum", test="Glucose")
+
+    def test_01_same_name_and_dob_requires_review(self):
+        p = self.get("/patients/1")
+        fields = dict(name=p["name"], dob=p["dob"], mrn="00123")
+        self.post("/patients", 409, **fields)
+        new = self.post("/patients", 201, reviewed=True, **fields)
+        self.assertNotEqual(new["id"], p["id"])
+        self.assertEqual(self.post("/patients/search", q=p["name"])["total"], 2)
+
+    def test_02_invalid_patient_input(self):
+        for dob in ("2039-11-32", "9999-01-01", ""):
+            self.post("/patients", 422, dob=dob, name="Sample", mrn="1")
+        self.post("/patients", 422, dob="1990-01-01", name="  ", mrn="1")
+        self.assertEqual(self.get("/reports/summary")["patients"], 8)
+
+    def test_03_duplicate_mrn_normalization(self):
+        self.post("/patients", 409, mrn=" demo-0001 ", name="Sample", dob="1980-01-01")
+
+    def test_04_lookup_is_read_only(self):
+        before = self.get("/specimens/4")
+        scan = self.post("/scan", kind="specimen", value=before["ref"])
+        self.assertEqual((scan["pid"], scan["version"]), (4, before["version"]))
+        self.assertEqual(self.get("/specimens/4")["status"], before["status"])
+        self.post("/scan", 404, kind="patient", value=before["ref"])
+        self.post("/scan", 404, kind="patient", value="PAT-999999")
+
+    def test_05_registration_requires_independent_confirmation(self):
+        self.post("/checks", 422, patient="PAT-000001", purpose="Register", confirmed=False)
+        draft = self.draft()
+        self.post("/specimens", 409, **{**draft, "patient":"PAT-000002"})
+        self.post("/specimens", 422, **{**draft, "test":" "})
+        self.assertEqual(self.get("/specimens")["total"], 24)
+
+    def test_06_duplicate_accession_and_retry_conflict(self):
+        draft = self.draft()
+        saved = self.post("/specimens", 201, **draft)
+        self.assertEqual(self.post("/specimens", 201, **draft)["id"], saved["id"])
+        self.post("/specimens", 409, **{**draft, "kind":"Plasma"})
+        self.post("/specimens", 409, **{**self.draft(), "retry":"second"})
+        self.assertEqual(self.get("/specimens")["total"], 25)
+
+    def test_07_collection_times_and_collector(self):
+        for when in ("1900-01-01T12:00:00Z", "9999-01-01T00:00:00Z", "invalid", "2026-01-01", "2026-01-01T12:00:00"):
+            self.post("/specimens/6/transitions", 422, **dict(
+                status="Collected", version=1, retry="c", collector="Q", collected=when))
+        self.post("/specimens/6/transitions", 422, status="Collected", version=1,
+                  retry="c", collector="", collected="2026-01-01T12:00:00Z")
+        self.assertIsNone(self.get("/specimens/6")["code"])
+
+    def test_08_audit_failure_rolls_back_collection(self):
+        payload = dict(status="Collected", version=1, retry="collect",
+                       collector="D1", collected="2026-01-01T12:00:00Z")
+        with patch("main.event", side_effect=sqlite3.OperationalError("offline")):
+            self.post("/specimens/6/transitions", 503, **payload)
+        self.assertIsNone(self.get("/specimens/6")["code"])
+        saved = self.post("/specimens/6/transitions", **payload)
+        self.assertIsNotNone(saved["code"])
+        self.assertEqual(saved["version"], 2)
+
+    def test_09_mismatch_invalidates_previous_match(self):
+        c = self.login("collection")
+        passed = self.check(c)
+        self.assertFalse(self.check(c, patient=1)["match"])
+        self.post("/specimens/3/transitions", 409, client=c,
+                  **dict(status="In transit", version=1, retry="move", check=passed["check"]))
+        self.assertEqual(self.get("/specimens/3")["status"], "Collected")
+        self.assertEqual(self.get("/events")["items"][1]["action"], "Mismatch")
+
+    def test_10_expired_verification(self):
+        c = self.login("collection")
+        key = self.check(c)["check"]
+        with main.connect() as db:
+            db.execute("update checks set expires=0")
+        self.post("/specimens/3/transitions", 409, client=c,
+                  **dict(status="In transit", version=1, retry="move", check=key))
+
+    def test_11_duplicate_receipt_is_atomic(self):
+        clients = [self.login("lab") for _ in range(2)]
+        tickets = [self.check(c, "Received at lab", 4, 4)["check"] for c in clients]
+        def receive(i):
+            return clients[i].post("/specimens/4/transitions", json=dict(
+                status="Received at lab", check=tickets[i], version=1, retry=f"recv-{i}"))
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(receive, (0, 1)))
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 409])
+        history = self.get("/specimens/4")["history"]
+        self.assertEqual(sum(h["action"] == "Received at lab" for h in history), 1)
+
+    def test_12_disallowed_transition_and_missing_reasons(self):
+        lab = self.login("lab")
+        for target, specimen, expected in (("Completed",4,409),("Rejected",4,422),("Cancelled",6,422)):
+            self.post(f"/specimens/{specimen}/transitions", expected,
+                      client=self.admin if target=="Cancelled" else lab,
+                      **dict(status=target, version=1, retry="try"))
+
+    def test_13_held_and_terminal_labels(self):
+        self.post("/specimens/4/holds", version=1, reason="Review")
+        for i in (4, 5):
+            s = self.get(f"/specimens/{i}")
+            self.post(f"/specimens/{i}/exports", 409, code=s["code"], action="Print")
+            self.assertEqual(self.admin.get(f"/codes/{s['code']}/png").status_code, 409)
+
+    def test_14_code_replacement_and_render_recovery(self):
+        s = self.get("/specimens/4")
+        old = s["code"]
+        with patch("main.qrcode.QRCode.make_image", side_effect=OSError("renderer unavailable")):
+            self.assertEqual(self.admin.get(f"/codes/{old}/png").status_code, 503)
+        self.assertTrue(self.admin.get(f"/codes/{old}/png").content.startswith(b"\x89PNG"))
+        new = self.post(f"/codes/{old}/replace", reason="Lost copy")
+        self.assertEqual(new["ref"], s["ref"])
+        self.assertNotEqual(new["code"], old)
+        self.post("/specimens/4/exports", 409, code=old, action="Download")
+
+    def test_15_permissions_and_session_expiry(self):
+        lab = self.login("lab")
+        self.assertEqual(lab.get("/events").status_code, 403)
+        self.post("/patients/search", 403, client=lab, q="Mira")
+        with main.connect() as db:
+            db.execute("update sessions set last=0")
+        self.assertEqual(self.admin.get("/me").status_code, 401)
+
+    def test_16_filtering_and_pagination(self):
+        first = self.get("/specimens")
+        second = self.get("/specimens?page=2")
+        self.assertEqual(len(first["items"]), 10)
+        self.assertEqual(len({s["id"] for s in first["items"]+second["items"]}), 20)
+        queue = self.get("/specimens?status=In%20transit")
+        self.assertEqual(queue["total"], self.get("/reports/summary")["statuses"]["In transit"])
+        self.assertTrue(all(s["status"]=="In transit" for s in queue["items"]))
+        self.assertEqual(self.admin.get("/specimens?day=bad").status_code, 422)
+
+    def test_17_settings_and_exports(self):
+        self.post("/facility", 422, name="Test", zone="Unknown/Time")
+        self.post("/facility", name="Test", zone="UTC")
+        self.assertEqual(self.get("/me")["facility"]["zone"], "UTC")
+        code = self.get("/patients/1")["code"]
+        for action in ("Download", "Print"):
+            self.post("/patients/1/exports", code=code, action=action)
+            self.assertEqual(self.get("/events")["items"][0]["action"], action+" requested")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

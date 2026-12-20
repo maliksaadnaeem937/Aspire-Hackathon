@@ -1,0 +1,24 @@
+name: specimensafe
+services:
+  api:
+    build: ./backend
+    environment:
+      DATABASE: /data/specimens.db
+      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-DemoSafe!42}
+    volumes:
+      - records:/data
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:3140:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  records:
