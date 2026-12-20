@@ -198,4 +198,6 @@ The [test matrix](TEST_CASES.md) covers 20 API regression cases, the integration
 
 ## Project documentation
 
+[Product requirements (PRD)](PRD.md) · [PRD as PDF](SpecimenSafe-PRD.pdf) · [Editable PRD in Word](SpecimenSafe-PRD.docx)
+
 [Specification](SpecimenSafe.md) · [PDF](SpecimenSafe.pdf) · [Editable Word document](SpecimenSafe.docx) · [API reference](API.md) · [Test cases](TEST_CASES.md) · [Hosting guide](DEPLOY.md)
