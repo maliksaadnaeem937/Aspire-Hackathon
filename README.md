@@ -25,11 +25,11 @@ Open [SpecimenSafe](http://localhost:3140). The first build downloads Node and P
 
 Open [the local sign-in page](http://localhost:3140). Under **Try a demo account**, choose **Admin**, **Collection** or **Lab** to fill the username and password automatically. Select **Sign in**.
 
-| Role | Username | What to try |
-| --- | --- | --- |
-| Administrator | `admin` | Register patients, create specimens, manage accounts and review holds and reports |
-| Collection staff | `collection` | Register, collect, verify and dispatch |
-| Lab technician | `lab` | Verify incoming specimens, receive or reject them and record testing progress |
+| Role | Username | Demo password | What to try |
+| --- | --- | --- | --- |
+| Administrator | `admin` | `DemoSafe!42` | Register patients, create specimens, manage accounts and review holds and reports |
+| Collection staff | `collection` | `DemoSafe!42` | Register, collect, verify and dispatch |
+| Lab technician | `lab` | `DemoSafe!42` | Verify incoming specimens, receive or reject them and record testing progress |
 
 If you set `DEMO_PASSWORD` before the first startup, enter that password manually. The first startup seeds eight fictional people and 24 specimens. The app binds to loopback only. Do not expose this demo to the internet or use clinical records.
 
