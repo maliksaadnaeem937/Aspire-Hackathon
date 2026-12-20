@@ -1,6 +1,8 @@
 # SpecimenSafe
 
-**[Watch the demo (1:54)](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Hackathon.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
+**[Watch the demo (1:54)](https://cdn.jsdelivr.net/gh/maliksaadnaeem937/Aspire-Hackathon@aa5108fd85cd0dc5c4fbe08c213296983332a48c/SpecimenSafe-Hackathon.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
+
+[Download the MP4 from GitHub](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Hackathon.mp4)
 
 **Scan the patient's existing hospital barcode, select the requested test and print a tube sticker on one screen.**
 
