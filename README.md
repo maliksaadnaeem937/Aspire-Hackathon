@@ -1,6 +1,6 @@
 # SpecimenSafe
 
-**[Watch the final demo (3:52)](https://cdn.jsdelivr.net/gh/maliksaadnaeem937/Aspire-Hackathon@707d59df0a0f67053a4cc61e7ad389548e9a6ca8/SpecimenSafe-Final.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
+**[Watch the final demo (3:52)](https://cdn.jsdelivr.net/gh/maliksaadnaeem937/Aspire-Hackathon@707d59df0a0f67053a4cc61e7ad389548e9a6ca8/SpecimenSafe-Final.mp4)** · **[Download the PowerPoint (14 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
 
 [Download the final MP4](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Final.mp4) · [View the architecture diagram](#architecture)
 
