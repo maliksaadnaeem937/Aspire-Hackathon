@@ -1,10 +1,10 @@
 # SpecimenSafe
 
-**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Test on your phone](#scan-a-laptop-label-with-your-phone) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
+**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Full laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
 SpecimenSafe simulates a hospital workflow from doctor orders to lab testing. Inspired by manual labeling at RIC, the prototype lets collection staff match a patient QR with a specimen QR before dispatch. Lab staff scan the tube against the expected order without needing the patient to be present.
 
-**For judges** — Open the demo, choose **Admin** and select **Sign in**. No installation or camera is required. The first visit after inactivity may take about a minute.
+**For judges** — Try the [one-minute mismatch check](#try-a-mismatch) as **Admin**, or [walk through all four roles](#laptop-and-phone-walkthrough) with a laptop and phone. No installation is required. The first visit after inactivity may take about a minute.
 
 ## Try a mismatch
 
@@ -34,22 +34,104 @@ The role buttons fill in the credentials automatically. Sign out from the sideba
 
 > **Use fictional data only.** SpecimenSafe has no connection to RIC systems and has not been clinically validated. Everyone signed in to the same server can see and change shared demo records according to their role. The public credentials allow anyone to sign in. Never enter personal or clinical information.
 
-### Scan a laptop label with your phone
+## Laptop and phone walkthrough
 
-Sign in on both devices at the same HTTPS address. Create a fictional patient on the laptop, open **Scan QR** on the phone, allow camera access and scan the displayed QR. You can also upload a downloaded label. No pairing is required.
+Open [SpecimenSafe](https://specimensafe.onrender.com/) on both devices. Each browser signs in separately and shares one SQLite database through FastAPI. No pairing or shared Wi-Fi is needed. On a phone, tap **☰** to open the sidebar.
 
-FastAPI uses one SQLite database per server. Each browser keeps its own login session. Local Docker data lives in a named volume. The Render demo uses temporary storage. A restart or redeploy may erase records and invalidate previous labels. Use fresh labels from the same server.
+| Device | Roles in order | What you'll do |
+| --- | --- | --- |
+| Laptop | Admin → Doctor → Admin → Doctor → Admin | Register the patient, order a test, display both labels and review the outcome |
+| Phone | Collection → Lab | Scan the labels, dispatch the specimen, receive it and finish testing |
+
+**Before you start**, pick a unique suffix such as `98765` and use it throughout the walkthrough. Other judges share this database. If an ID is already taken, choose a different suffix. Keep the patient, order and specimen IDs the app generates so you can find your records again.
+
+### 1. Register a patient on the laptop
+
+Sign in as **Admin** and select **Register patient**. Use the following fictional case as your reference.
+
+| Field | Example |
+| --- | --- |
+| Full name | Ahmed Demo 98765 |
+| Date of birth | 2002-05-15 |
+| Medical record number (MRN) | `DEMO-98765` |
+
+Check the details, tick the confirmation box and select **Confirm**. The profile should display a **Patient QR** and a `PAT-` ID. Select **Download** and open the PNG in a separate window. It represents the patient's wristband.
+
+### 2. Place a doctor order on the laptop
+
+1. Sign out and sign in as **Doctor**. Select **New test order**.
+2. Find the patient by MRN, open the profile and choose **Place test order**.
+3. Set priority to **Urgent**, specimen type to **Whole blood** and requested test to `CBC`. Select **Submit order**.
+4. Open **Orders** and find your `ORD-` reference. The order should be **Pending**. Use one order per tube.
+
+### 3. Identify the patient with the phone
+
+1. Display the patient PNG on the laptop. Enlarge it until the whole QR and its white border are visible.
+2. Sign in on the phone as **Collection**. Open **Scan QR → Camera → Start scanning** and allow camera access.
+3. Point the phone at the laptop. Compare the displayed name, MRN and birth date with your fictional case. Select **Open patient** and find the pending CBC order.
+
+If the camera is unavailable, use **Manual** with the printed ID or **Upload** with the saved PNG. You can also find the order through **Orders → Open patient**.
+
+### 4. Register the tube on the phone
+
+On the patient profile, select **Add specimen**. Choose your CBC order, enter a unique accession such as `ACC-98765`, confirm the details and tap **Register specimen**. The test and specimen type come from the order. Note the new `SPC-` ID and check that the status is **Registered**.
+
+### 5. Confirm collection on the phone
+
+Tap **Confirm collection** and scan the patient QR again. This second check verifies the patient for the selected tube. Compare the identifiers before simulating collection. Review the collector ID and collection time, tick the checkbox and tap **Confirm & generate label**.
+
+The status should change to **Collected**. A new **Specimen label** identifies this tube. Keep the specimen page open on your phone.
+
+### 6. Prepare both labels on the laptop
+
+Switch from **Doctor** to **Admin**. Open **Specimens**, search for your exact `SPC-` ID and open the record. Select **Download** and open the specimen PNG beside the patient PNG. Show only one QR to the camera at a time.
+
+| Label | Represents | When to scan |
+| --- | --- | --- |
+| `PAT-` | Patient wristband | Identification, bedside check and dispatch |
+| `SPC-` | Blood tube | Dispatch and lab reception |
+
+### 7. Test a mismatch before dispatch
+
+On the phone, select **Verify & dispatch**. For a deliberate mismatch, choose **Manual**, enter `PAT-000001` (Iris Sample) and tap **Find patient**. Then scan **your new specimen QR** from the laptop.
+
+You should see **Patient mismatch. Processing blocked.** There should be no dispatch confirmation. The specimen should remain **Collected**. Select **Start over**, then reopen your specimen through **Specimens** and choose **Verify & dispatch** again.
+
+### 8. Verify the correct pair and dispatch
+
+Scan your new **patient QR first**, then your **specimen QR**. When **Records match** appears, check both identifiers independently, tick the checkbox and tap **Confirm dispatch**. The status should change to **In transit**.
+
+### 9. Receive the tube on the phone
+
+1. Sign out of **Collection** and sign in as **Lab**.
+2. Open **Reception**, select your incoming `SPC-` record and tap **Verify & receive**.
+3. Check the expected order reference, test and specimen type. Scan **only the specimen QR** from the laptop. The patient does not need to be present.
+4. When **Order matches** appears, compare the label with the order, tick the checkbox and tap **Confirm receipt**. The status should become **Received at lab**.
+
+### 10. Complete lab testing on the phone
+
+Select **Start testing** and check for **Under testing**. Select **Complete testing** and check for **Completed** and **Final record**. The demo tracks testing progress. It does not generate clinical results.
+
+### 11. Check the outcome as Doctor on the laptop
+
+Switch to **Doctor**, open **Orders**, search for your `SPC-` ID and select **Search**. The original CBC order should now show **Completed**. Refresh any list that was already open on another device.
+
+### 12. Review the audit trail as Admin on the laptop
+
+Switch to **Admin**. Open **Audit log** to find the order, blocked mismatch and successful checks. Open your specimen under **Specimens** to review its history, then check **Reports** for facility-wide activity.
+
+#### Judge checklist
+
+- [ ] A laptop registration opened on the phone without pairing.
+- [ ] The doctor's urgent CBC order appeared for Collection.
+- [ ] The patient and tube received distinct QR labels.
+- [ ] A wrong patient blocked dispatch and the correct pair allowed it.
+- [ ] Lab staff received the tube using only the specimen QR and expected order.
+- [ ] The doctor saw **Completed** and the administrator could review the history.
+
+> **If a QR stops working**, check that both devices are using the same live site and the latest label. Render uses temporary storage. A restart or redeploy can erase records and invalidate old labels. If your record is gone, start again with fresh fictional data.
 
 ![SpecimenSafe dashboard showing the seven-day activity chart, work queue and recent specimens](docs/dashboard.png)
-
-## Follow a sample from collection to the lab
-
-1. **Register a patient.** Sign in as **Collection** and open **Register patient**. Enter a fictional name, date of birth and unique medical record number (MRN). Verify the details against a separate case card, then save and download the patient QR.
-2. **Place a test order.** As **Doctor**, select **New test order**, find the patient, then choose **Place test order**. Choose priority, tube type and tests. Create one order per tube.
-3. **Collect and label.** As **Collection**, open **Orders**, find the pending order and open its patient. Choose **Add specimen**, select the order and enter a unique accession. Open **Confirm collection** and scan the patient QR before collection. Check the identity, confirm collection and download the specimen label.
-4. **Verify and dispatch.** Select **Verify & dispatch**. Scan the patient QR and specimen QR separately. Check the details and confirm dispatch.
-5. **Receive and complete.** As **Lab**, open **Reception**, select the expected specimen and choose **Verify & receive**. Scan only the incoming tube. Compare it with the order, confirm receipt, then start and complete testing. The doctor can find the updated status in **Orders**.
-6. **Review the history.** Switch to **Admin** to inspect the timeline, audit log and reports. A hold blocks processing and label export until reviewed.
 
 ### Scanning and printing
 
