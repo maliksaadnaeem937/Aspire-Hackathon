@@ -24,9 +24,11 @@ async function run(){
       await new Promise(resolve=>setTimeout(resolve,1000))
     }
     if(!ready)throw Error('QA service not ready on port 3141')
-    for(const suite of ['browser','lifecycle','admin','edge']){
+    for(const suite of ['browser','lifecycle','admin','edge','emergency']){
       execute(process.execPath,join(__dirname,suite+'.cjs'))
     }
+    execute(process.execPath,join(__dirname,'lifecycle.cjs'),'--emergency')
+    execute(process.execPath,join(__dirname,'outage.cjs'),'specimensafe-test-'+process.pid)
     console.log('PASS all automated SpecimenSafe suites')
   }finally{
     compose('down')

@@ -1,8 +1,26 @@
 name: specimensafe
 services:
+  hospital:
+    build: ./backend
+    command: ["uvicorn", "hospital:factory", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    environment:
+      HIS_DATABASE: /hospital/hospital.db
+      HIS_KEY: ${HIS_KEY:-local-fictional-demo}
+    volumes:
+      - hospital_records:/hospital
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 3s
+      timeout: 4s
+      retries: 10
   api:
     build: ./backend
+    depends_on:
+      hospital:
+        condition: service_healthy
     environment:
+      HIS_URL: http://hospital:8001
+      HIS_KEY: ${HIS_KEY:-local-fictional-demo}
       DATABASE: /data/specimens.db
       SECURE_COOKIE: ${SECURE_COOKIE:-0}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-DemoSafe!42}
@@ -22,3 +40,4 @@ services:
         condition: service_healthy
 volumes:
   records:
+  hospital_records:

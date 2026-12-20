@@ -8,6 +8,9 @@ os.environ.update(
     DATABASE=tmp.name + "/test.db", DEMO_PASSWORD="Testing!123", SECURE_COOKIE="0"
 )
 from main import app, V, connect, issue, stamp
+from test_his import isolate
+import integration
+hospital = isolate(os.environ["DATABASE"])
 
 
 def login(name):
@@ -126,9 +129,8 @@ assert a.post("/scan",json={"kind":"specimen","value":p["ref"]}).status_code==40
 assert a.get(f"/codes/{p['code']}/png").status_code == 404
 with connect() as db:
     for i in range(10,1001):
-        pid=db.execute("insert into patients(ref,mrn,name,dob,created,creator) values(?,?,?,?,?,?)",
-                       (f"PAT-{i:06}",f"perf-{i}","Load Test","1990-01-01",stamp(),"test")).lastrowid
-        issue(db,pid=pid)
+        p = integration.call(db, "patients", mrn=f"perf-{i}", name="Load Test", dob="1990-01-01", creator="test")
+        integration.cache_patient(db, p)
 times=[]
 for i in range(1,101):
     start=time.perf_counter()

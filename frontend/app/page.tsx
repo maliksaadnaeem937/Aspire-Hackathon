@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   ArrowLeft,
+  Zap,
   ArrowRight,
   ArrowUpRight,
   Building2,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 import { Brand, Login, Button, Modal } from "./ui";
 import Scanner from "./scanner";
+import Emergency from "./emergency";
 import { exportLabel } from "./label";
 
 const API = "/api/v1";
@@ -51,6 +53,8 @@ const states = [
 const terminal = states.slice(5);
 const icons: any = {
   Dashboard: House,
+  "Hospital portal": Building2,
+  "Emergency Mode": Zap,
   Patients: Users,
   Orders: Inbox,
   Specimens: TestTubes,
@@ -63,6 +67,8 @@ const icons: any = {
   Settings: Settings2,
 };
 const hints: any = {
+  "Hospital portal": "Simulated RIC hospital information system · Patient registration and test orders",
+  "Emergency Mode": "Scan an existing patient, confirm collection and print a tube sticker.",
   Orders: "Test requests and progress across the shared hospital demo.",
   Patients: "Find a patient or register a new record.",
   Specimens: "Track samples from registration through testing.",
@@ -75,6 +81,7 @@ const hints: any = {
   "Scan QR": "Retrieve a record using a camera, image or ID.",
 };
 const blank = { q: "", status: "", day: "" };
+const hospitalViews = ["Hospital portal", "Patients", "Patient", "Orders"];
 const random = () => crypto.randomUUID();
 const initials = (s: string) =>
   s
@@ -209,6 +216,9 @@ export default function Home() {
   function go(next: string, record = 0, status = "", goal: any = null) {
     if (modal === "Add specimen" && !confirm("Discard this draft?")) return;
     serial.current++;
+    if (hospitalViews.includes(next) !== (location.pathname === "/hospital")) {
+      window.history.replaceState(null, "", hospitalViews.includes(next) ? "/hospital" : "/");
+    }
     setView(next);
     setId(record);
     toggle(false);
@@ -220,6 +230,16 @@ export default function Home() {
     aim(goal);
     type(next === "Verify" && goal?.target !== "Received at lab" ? "patient" : "specimen");
     bump((x) => x + 1);
+  }
+  function enter(account: any) {
+    const route = location.pathname;
+    const initial = route === "/scan-specimen" ? "Scan QR"
+      : route === "/hospital" || account.role === roles[3] ? "Hospital portal"
+      : account.role === roles[2] ? "Dashboard" : "Emergency Mode";
+    user(account);
+    if (initial === "Hospital portal" && route !== "/hospital")
+      window.history.replaceState(null, "", "/hospital");
+    setView(initial);
   }
   function signout() {
     toggle(false);
@@ -241,7 +261,8 @@ export default function Home() {
     method = body ? "POST" : "GET",
     background = false,
   ) {
-    const r = await fetch(API + path, {
+    const hospital = /^\/(orders|patients)(\b|\/)/.test(path) && !path.endsWith("/exports");
+    const r = await fetch(API + (hospital ? "/hospital" : "") + path, {
       method,
       headers: { "Content-Type": "application/json", "x-specimensafe": "1",
         ...(background ? { "x-dashboard-refresh": "1" } : {}) },
@@ -280,7 +301,7 @@ export default function Home() {
   }
   useEffect(() => {
     request("/me")
-      .then(user)
+      .then(enter)
       .catch(() => {})
       .finally(() => {
         init(true);
@@ -320,6 +341,8 @@ export default function Home() {
     async function load() {
       const suffix = "?page=" + page;
       switch (view) {
+        case "Hospital portal":
+          return request("/hospital/status");
         case "Dashboard":
           return {
             summary: await request("/reports/summary"),
@@ -519,13 +542,14 @@ export default function Home() {
   if (!me)
     return (
       <Login
+        hospital={location.pathname === "/hospital"}
         error={error}
         busy={busy}
         submit={(e: any) => {
           const f = values(e);
           run(async () => {
             await request("/sessions", f);
-            user(await request("/me"));
+            enter(await request("/me"));
           });
         }}
       />
@@ -535,6 +559,7 @@ export default function Home() {
     reports = view === "Reports",
     summary = reports ? d : d?.summary;
   const current = patient ? "Patients" : sample ? "Specimens" : view;
+  const portal = hospitalViews.includes(view);
   const nav = (items: string[]) =>
     items.map((v) => {
       const I = icons[v];
@@ -774,21 +799,21 @@ export default function Home() {
     </div>
   ) : null;
   return (
-    <div className="shell">
+    <div className={portal ? "shell his" : "shell"}>
       {menu && <div className="shade" onClick={() => toggle(false)} />}
       <aside className={menu ? "opened" : ""}>
-        <Brand />
+        {portal ? <div className="brand"><Building2 /> RIC Hospital</div> : <Brand />}
         <nav>
-          <small>Workspace</small>
+          <small>SpecimenSafe</small>
           {nav([
+            ...(admin || collector ? ["Emergency Mode"] : []),
             "Dashboard",
-            ...(!lab ? ["Patients"] : []),
-            "Orders",
             "Specimens",
             ...(lab ? ["Reception"] : []),
           ])}
-          <small>Identification</small>
           {nav(lab || doctor ? ["Scan QR"] : ["Scan QR", "Verify"])}
+          <small>Simulated hospital</small>
+          {nav(["Hospital portal", ...(!lab ? ["Patients"] : []), "Orders"])}
           {admin && (
             <>
               <small>Administration</small>
@@ -826,7 +851,7 @@ export default function Home() {
             <Menu />
           </button>
           <Building2 />
-          <b>{me.facility.name}</b>
+          <b>{portal ? "RIC Hospital" : me.facility.name}</b>
           <span className="crumb">/ &nbsp; {current}</span>
           <span className="badge">
             <FlaskConical />
@@ -870,7 +895,7 @@ export default function Home() {
                   Scan QR
                 </Button>
               )}
-              {(admin || collector) && (dashboard || view === "Patients") && (
+              {(admin || collector) && (view === "Hospital portal" || view === "Patients") && (
                 <Button onClick={() => open("Register patient")}>
                   <UserPlus />
                   Register patient
@@ -888,7 +913,7 @@ export default function Home() {
                   Add staff
                 </Button>
               )}
-              {doctor && (dashboard || view === "Orders") && (
+              {doctor && (dashboard || view === "Hospital portal" || view === "Orders") && (
                 <Button onClick={() => {go("Patients"); tell("Select a patient to place a test order.");}}>
                   <Plus /> New test order
                 </Button>
@@ -916,6 +941,33 @@ export default function Home() {
             </div>
           </div>
           {!modal && alert}
+          {view === "Hospital portal" && d && (
+            <>
+              <section className="panel stack">
+                <div className="row">
+                  <h2>{d.online ? "Hospital API connected" : "Hospital API unavailable"}</h2>
+                  <Button variant="outline" onClick={() => go("Hospital portal")}>
+                    <RefreshCw />Retry sync
+                  </Button>
+                </div>
+                <p>{d.online ? "The hospital stores patient records and orders. SpecimenSafe sends tube status updates to this portal."
+                  : "Patient lookup and ordering are paused. Saved specimen updates will retry when the hospital reconnects."}</p>
+                <strong>{d.queued} specimen updates waiting</strong>
+                <div className="actions">
+                  {!lab && <Button variant="outline" onClick={() => go("Patients")}>Find patient</Button>}
+                  <Button variant="outline" onClick={() => go("Orders")}>View all orders</Button>
+                  {(admin || collector) && <Button onClick={() => go("Emergency Mode")}>Open SpecimenSafe <ArrowRight /></Button>}
+                </div>
+              </section>
+              {d.online && <section className="panel"><h2>Hospital orders and lab progress</h2>
+                {orderRows(d.orders.items.slice(0, 5))}
+              </section>}
+            </>
+          )}
+          {view === "Emergency Mode" && (admin || collector) && (
+            <Emergency key={rev} request={request} run={run} busy={busy} clear={reset}
+              openSpecimen={(sid: number) => go("Specimen", sid)} />
+          )}
           {!d && !error && <p>Loading records…</p>}
           {summary &&
             (() => {

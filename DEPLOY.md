@@ -16,7 +16,7 @@ The [Blueprint](render.yaml) uses the [root Dockerfile](Dockerfile), health path
 ## Judging tips
 
 - Open the app a few minutes before the presentation. While a judge has the signed-in Dashboard or Reception visible, the browser fetches current data every five minutes. This pauses for hidden tabs and dialogs. Refresh requests do not extend the 15-minute staff session. There is no unattended ping job.
-- One FastAPI service uses a shared SQLite file for all signed-in browsers. No pairing is needed. Sign in on a second device using the same service URL and scan the first device’s label. Use only fictional data because anyone with the demo logins can see it.
+- Two FastAPI processes use separate temporary SQLite files. The hospital API listens only on loopback port 8001. The public process serves SpecimenSafe and the hospital portal at /hospital. No pairing is needed. Sign in on a second device using the same service URL and scan the first device’s label. Use only fictional data because anyone with the demo logins can see it.
 - Run a single service instance. Keep separate role sessions on different devices or browser profiles. Refresh an open list to see another user's latest changes.
 - Render Free can sleep after 15 minutes without incoming traffic. Waking may take about a minute. Sleep, restart or redeploy can erase the SQLite files, including edits and sessions. Reopen the app and sign in for a fresh seeded database. Earlier downloaded QR tokens may no longer work. Do not rely on periodic requests to preserve records.
 - Keep the local Compose version as a persistent, offline presentation backup. Check the free workspace's remaining hours, bandwidth and build usage in the Render dashboard.

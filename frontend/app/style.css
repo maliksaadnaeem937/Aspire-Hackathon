@@ -1026,3 +1026,27 @@ footer {
   color: #ab4119;
   font-weight: 700;
 }
+.emergency, .em-fields {
+  display:grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap:16px;
+  align-items:start;
+}
+.his { --teal:#23569c; --wash:#f3f6fb; }
+.his .brand { color:#204c89; gap:10px; }
+.his .nav.active, .his .nav:hover { background:#e8f0ff; color:#204c89; }
+.his .brand svg { width:29px; height:29px; }
+.his .panel:first-of-type { border-top:3px solid #4275be; }
+.emergency .stack { gap:16px; }
+.emergency .preview { min-height:190px; padding:10px; }
+.emergency .preview video { max-height:260px; }
+.em-identity { padding:18px; border-radius:12px; background:#e9f8f5; color:#076c65; line-height:1.8; }
+.em-sticker { display:flex; gap:12px; align-items:center; border:1px dashed var(--line); padding:12px; border-radius:10px; }
+.em-sticker img { width:30%; max-width:135px; }
+.emergency select, .em-fields label { min-width:0; max-width:100%; }
+@media(max-width: 900px) {
+  .emergency { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width: 530px) {
+  .em-fields { grid-template-columns:minmax(0,1fr); }
+}

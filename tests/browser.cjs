@@ -25,6 +25,7 @@ fs.mkdirSync(out,{recursive:true})
   await page.goto(process.env.QA_URL || 'http://localhost:3140')
   await see('Welcome back');await snap('login')
   await click('Sign in')
+  await see('1. Identify patient');await click('Dashboard')
   await see('Recent specimens');await snap('dashboard')
   await click('Patients');await click('Iris Sample');await see('Patient QR');await download('patient')
   // Simulate a browser that exposes the native API but cannot decode QR.

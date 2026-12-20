@@ -4,6 +4,11 @@ from fastapi.staticfiles import StaticFiles
 from main import app
 
 
+@app.get("/hospital")
+def hospital_page():
+    return FileResponse("public/hospital.html")
+
+
 @app.get("/scan-specimen")
 def scan_page():
     return FileResponse("public/scan-specimen.html")

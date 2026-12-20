@@ -10,6 +10,8 @@ Use the same origin as the UI with prefix `/api/v1`. JSON requests use Content-T
 | POST /patients | name, mrn, dob in YYYY-MM-DD and reviewed after a same-name warning |
 | POST /patients/search?page=1 | q for name, exact MRN or ID |
 | GET /patients/{id}?page=1 | Profile, pending orders and specimen history |
+| POST /emergency/lookup | Admin or Collection sends `value` (patient QR token, ID or MRN). Returns name, age in facility time, identifiers, pending orders and a session-bound two-minute check |
+| POST /emergency/collect | Send `value`, `check`, `confirmed: true`, `kind`, `test` and either a pending `order` reference or `external: true`. Saves one collected tube atomically. An identical retry returns the same tube. Use the standard specimen export endpoint for printing |
 | POST /orders | Doctor submits patient reference, kind, test, priority (Routine or Urgent) and retry key. Returns an ORD reference |
 | GET /orders | Optional q, pending and page. Returns patient and test details plus current specimen status |
 | POST /orders/{id}/cancel | Ordering doctor gives a reason before registration |
@@ -32,4 +34,24 @@ Use numeric internal IDs in path parameters. A PAT- or SPC- reference is used fo
 
 Common errors include 401 for session expiry, 403 for permissions, 404 for unavailable records, 409 for conflicts, 422 for invalid fields and 503 for storage errors. A valid comparison with different linked patients returns a successful response with match false and no check. No scan changes specimen state.
 
-All signed-in clients on the same server share one SQLite database with separate staff sessions. Each order describes a single specimen and accepts one registration. A second registration with a different retry key is refused. Status follows the linked specimen. Older specimens retain their original QR tokens and receive a historical order reference during schema migration.
+The shared gateway authenticates staff and connects the two databases over HTTP. Each order describes a single specimen and accepts one registration. A second registration with a different retry key is refused. Status follows the linked specimen. Older specimens retain their original QR tokens and receive a historical order reference during schema migration.
+
+## Hospital integration
+
+The portal calls `/api/v1/hospital/patients`, `/api/v1/hospital/patients/search`, `/api/v1/hospital/patients/{id}`, `/api/v1/hospital/orders` and `/api/v1/hospital/orders/{id}/cancel` using the methods in the table above. Original paths remain as compatibility aliases. The authenticated `GET /api/v1/hospital/status` retries pending lab updates and returns connection state, queue length and the first page of hospital orders.
+
+Only the gateway calls the private FastAPI service at `HIS_URL`. Each JSON POST carries `x-his-key` and the paired dataset identifier in `x-source`. The browser never receives the service key.
+
+| Private path | Purpose |
+| --- | --- |
+| /v1/bootstrap | Import existing patients, active tokens and orders once into an empty paired dataset |
+| /v1/patients | Allocate a patient reference and wristband token |
+| /v1/patients/lookup | Resolve a patient token, reference or permitted MRN and return current patient and order data |
+| /v1/patients/search | Search the patient directory |
+| /v1/patients/replace | Rotate an active wristband token using its version |
+| /v1/orders | Issue an order with a unique request key |
+| /v1/orders/cancel | Cancel a pending order for its ordering doctor |
+| /v1/orders/search | Search orders with their latest acknowledged specimen status |
+| /v1/lab | Match order details and update lab status by specimen ID and version |
+
+The gateway commits the specimen and its queue entry together. Delivery retries send the latest state per specimen. SpecimenSafe retains the full transition history. An external order may survive a failed local collection as a pending order. Refresh the patient and reuse that order.

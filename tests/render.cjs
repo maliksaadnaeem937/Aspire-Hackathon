@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
       await p.goto(url);
       await p.getByText("Shared demo.", { exact: false }).waitFor();
       await button(p, "Sign in").click();
+      await button(p, "Dashboard").click();
       await p.getByText("Recent specimens").waitFor();
     };
     assert.equal((await first.request.get(url + "/health")).status(), 200);
@@ -52,7 +53,7 @@ const assert = require("node:assert/strict");
     console.log("PASS five-minute dashboard refresh and idle sign-out");
     await button(first,"Collection").click();
     await button(first,"Sign in").click();
-    await first.getByText("Recent specimens").waitFor();
+    await first.getByText("1. Identify patient").waitFor();
     assert.equal((await stats(first)).patients, before.patients + 1);
     console.log("PASS workspace retained across role changes");
   } finally {

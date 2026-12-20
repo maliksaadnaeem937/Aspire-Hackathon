@@ -162,7 +162,7 @@ function Illustration() {
     </svg>
   );
 }
-export function Login({ submit, busy, error }: any) {
+export function Login({ submit, busy, error, hospital }: any) {
   const [choice, pick] = React.useState("admin");
   return (
     <main className="login">
@@ -193,10 +193,13 @@ export function Login({ submit, busy, error }: any) {
           <small className="badge">
             <FlaskConical /> Fictional data only
           </small>
-          <h1>Welcome back</h1>
+          <h1>{hospital ? "RIC Hospital portal" : "Welcome back"}</h1>
           <p>{process.env.NEXT_PUBLIC_RENDER_DEMO === "1"
             ? "Shared demo. Everyone can see these records. Use fictional details only. Records reset on restart."
-            : "Sign in to your laboratory workspace."}</p>
+            : hospital ? "Simulated hospital registration and test orders." : "Sign in to your laboratory workspace."}</p>
+          <a className="link" href={hospital ? "/" : "/hospital"}>
+            {hospital ? "Open SpecimenSafe" : "Open simulated hospital portal"} →
+          </a>
           <label>
             Username
             <input

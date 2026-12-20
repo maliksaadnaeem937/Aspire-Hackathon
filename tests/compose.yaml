@@ -1,4 +1,9 @@
 services:
+  hospital:
+    image: specimensafe-api
+    environment:
+      HIS_DATABASE: /tmp/test-hospital.db
+    volumes: !reset []
   api:
     image: specimensafe-api
     environment:

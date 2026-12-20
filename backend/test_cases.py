@@ -13,12 +13,14 @@ temp = tempfile.TemporaryDirectory()
 template = os.path.join(temp.name, "seed.db")
 os.environ.update(DATABASE=template, DEMO_PASSWORD="QA-only-123!", SECURE_COOKIE="0")
 import main
+from test_his import isolate
 
 
 class SpecimenCases(unittest.TestCase):
     def setUp(self):
         main.DB = os.path.join(temp.name, self._testMethodName + ".db")
         shutil.copyfile(template, main.DB)
+        self.addCleanup(isolate(main.DB).close)
         self.admin = self.login("admin")
 
     def login(self, name):
@@ -241,6 +243,75 @@ class SpecimenCases(unittest.TestCase):
         for action in ("Download", "Print"):
             self.post("/patients/1/exports", code=code, action=action)
             self.assertEqual(self.get("/events")["items"][0]["action"], action+" requested")
+
+
+    def test_hospital_is_authoritative(self):
+        self.assertTrue(self.get("/hospital/status")["online"])
+        p = self.post("/hospital/patients", 201, name="Portal Demo", dob="1998-03-01", mrn="HIS-90")
+        with sqlite3.connect(main.DB + ".hospital") as db:
+            self.assertIsNone(db.execute("select name from sqlite_master where name='specimens'").fetchone())
+            db.execute("update patients set name='Changed Demo' where id=?", (p["id"],))
+        self.assertEqual(self.post("/emergency/lookup", value="HIS-90")["name"], "Changed Demo")
+        self.assertEqual(self.get("/hospital/patients/" + str(p["id"]))["name"], "Changed Demo")
+
+    def test_outage_and_lab_recovery(self):
+        self.assertTrue(self.get("/hospital/status")["online"])
+        with patch("integration.send", side_effect=main.HTTPException(503, "Offline")):
+            self.post("/emergency/lookup", 503, value="PAT-000001")
+            self.post("/hospital/patients", 503, name="Offline", mrn="TEST-0", dob="1999-01-01")
+            self.post("/specimens/4/holds", version=1, reason="Demo hold")
+            self.assertEqual(self.get("/hospital/status")["queued"], 1)
+        self.assertEqual(self.get("/hospital/status")["queued"], 0)
+        self.assertEqual(self.get("/hospital/orders?q=SPC-000004")["items"][0]["status"], "On hold")
+        self.assertFalse(self.post("/hospital/patients/search", q="TEST-0")["total"])
+        with sqlite3.connect(main.DB + ".hospital") as db:
+            self.assertEqual(db.execute("select count(*) from lab where sid=4").fetchone()[0], 1)
+
+    def test_emergency_external_retry_and_dispatch(self):
+        collector = self.login("collection")
+        p = self.post("/emergency/lookup", client=collector, value="demo-0001")
+        self.assertEqual(p["ref"], "PAT-000001")
+        self.assertIsInstance(p["age"], int)
+        b = dict(value=p["mrn"], check=p["check"], external=True, confirmed=True,
+                 kind="Whole blood", test="CBC")
+        self.post("/emergency/collect", 422, collector, **{**b, "confirmed": False})
+        self.post("/emergency/collect", 409, collector, **{**b, "value": "DEMO-0002"})
+        s = self.post("/emergency/collect", 201, collector, **b)
+        self.assertEqual((s["status"], s["doctor"], s["priority"]), ("Collected", "External request", "Urgent"))
+        self.assertEqual(self.post("/emergency/collect", 201, collector, **b)["id"], s["id"])
+        self.post("/emergency/collect", 409, collector, **{**b, "test": "Other"})
+        check = self.check(collector, patient=1, specimen=s["id"])
+        self.post(f"/specimens/{s['id']}/transitions", client=collector,
+                  status="In transit", version=s["version"], check=check["check"], retry="dispatch-em")
+        lab = self.login("lab")
+        result = self.post("/checks", client=lab, purpose="Received at lab",
+                           order=s["order_ref"], specimen=s["ref"])
+        self.assertTrue(result["match"])
+        item = self.get("/hospital/orders?q=" + s["ref"])["items"][0]
+        self.assertEqual((item["status"], item["ref"]), ("In transit", s["order_ref"]))
+
+    def test_emergency_pending_and_stale(self):
+        d = self.draft()
+        p = self.post("/emergency/lookup", value=d["patient"])
+        self.assertEqual(p["pending"][0]["ref"], d["order"])
+        b = dict(value=p["ref"], check=p["check"], confirmed=True, test=d["test"], kind=d["kind"])
+        self.post("/emergency/collect", 409, external=True, **b)
+        self.post("/emergency/collect", 409, order=d["order"], **{**b, "test": "Other"})
+        s = self.post("/emergency/collect", 201, order=d["order"], **b)
+        self.assertEqual(s["doctor"], "doctor")
+        again = self.post("/emergency/lookup", value=d["patient"])
+        self.assertFalse(again["pending"])
+        self.post("/emergency/collect", 409, order=d["order"], **{**b, "check": again["check"]})
+
+    def test_emergency_access_and_rescan(self):
+        for role in ("lab", "doctor"):
+            user = self.login(role)
+            self.post("/emergency/lookup", 403, user, value="PAT-000001")
+            self.post("/emergency/collect", 403, user)
+        p = self.post("/emergency/lookup", value="PAT-000001")
+        self.post("/emergency/lookup", 404, value="SPC-000001")
+        self.post("/emergency/collect", 409, value=p["ref"], check=p["check"],
+                  confirmed=True, external=True, test="CBC", kind="Whole blood")
 
 
 if __name__ == "__main__":

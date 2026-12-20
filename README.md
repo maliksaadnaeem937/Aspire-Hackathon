@@ -1,10 +1,23 @@
 # SpecimenSafe
 
-**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Full laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
+**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Emergency Mode](#emergency-mode) · [Laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
-SpecimenSafe simulates a hospital workflow from doctor orders to lab testing. Inspired by manual labeling at RIC, the prototype lets collection staff match a patient QR with a specimen QR before dispatch. Lab staff scan the tube against the expected order without needing the patient to be present.
+At Rawalpindi Institute of Cardiology (RIC), our team saw staff label blood tubes by hand even though emergency patients already had hospital barcodes. SpecimenSafe lets staff scan the existing barcode, retrieve the patient’s details, select the requested test and print a tube sticker on one screen.
 
-**For judges** — Try the [one-minute mismatch check](#try-a-mismatch) as **Admin**, or [walk through all four roles](#laptop-and-phone-walkthrough) with a laptop and phone. No installation is required. The first visit after inactivity may take about a minute.
+The **simulated hospital portal** manages fictional patients, wristbands and doctor orders. **SpecimenSafe** checks the patient against the tube before dispatch and sends lab progress back to the hospital. Each system has its own FastAPI service and SQLite database.
+
+**For judges** — Sign in as **Collection** to try [Emergency Mode](#emergency-mode), or as **Admin** for the [one-minute mismatch check](#try-a-mismatch). Use fictional data only. The first visit after inactivity may take about a minute.
+
+The live demo is deployed separately from GitHub. If Emergency Mode is missing, [run the latest version locally](#run-locally).
+
+## Emergency Mode
+
+Use **Admin** or **Collection** to label a tube for an existing fictional patient without repeating registration. SpecimenSafe looks up the record through the simulated hospital API. It has no connection to RIC.
+
+1. Open **Emergency Mode**. Scan or upload a patient QR or horizontal Code 128 barcode containing a demo patient ID or MRN. For a quick check, choose **Manual** and enter `DEMO-0001`.
+2. Check the name, age and MRN. Choose a pending doctor order. For a simulated request made outside the app, choose **External request · Urgent**, enter a test such as CBC and select the requested specimen type. External requests are recorded separately from doctor-entered orders.
+3. Confirm the fictional identity and collection within two minutes, then choose **Confirm & print sticker**. Select the label printer and paper size in the browser dialog. Cancelling the dialog leaves the tube collected. **Print again** reuses the same specimen.
+4. Choose **Open specimen** to continue verification and dispatch as Collection, or **Next patient** to clear the screen. If a save times out, check specimen history before starting over.
 
 ## Try a mismatch
 
@@ -36,7 +49,7 @@ The role buttons fill in the credentials automatically. Sign out from the sideba
 
 ## Laptop and phone walkthrough
 
-Open [SpecimenSafe](https://specimensafe.onrender.com/) on both devices. Each browser signs in separately and shares one SQLite database through FastAPI. No pairing or shared Wi-Fi is needed. On a phone, tap **☰** to open the sidebar.
+Open [SpecimenSafe](https://specimensafe.onrender.com/) on both devices. Each browser signs in separately. The two portals share sign-in within a browser and exchange records through APIs. No pairing or shared Wi-Fi is needed. On a phone, tap **☰** to open the sidebar.
 
 | Device | Roles in order | What you'll do |
 | --- | --- | --- |
@@ -47,7 +60,7 @@ Open [SpecimenSafe](https://specimensafe.onrender.com/) on both devices. Each br
 
 ### 1. Register a patient on the laptop
 
-Sign in as **Admin** and select **Register patient**. Use the following fictional case as your reference.
+Sign in as **Admin** and select **Hospital portal → Register patient**. Use the following fictional case as your reference.
 
 | Field | Example |
 | --- | --- |
@@ -71,6 +84,8 @@ Check the details, tick the confirmation box and select **Confirm**. The profile
 3. Point the phone at the laptop. Compare the displayed name, MRN and birth date with your fictional case. Select **Open patient** and find the pending CBC order.
 
 If the camera is unavailable, use **Manual** with the printed ID or **Upload** with the saved PNG. You can also find the order through **Orders → Open patient**.
+
+**Emergency shortcut** — To try the integrated workflow, open **Emergency Mode**, scan the patient QR and select the pending CBC order. Confirm the simulated collection and choose **Confirm & print sticker**. Open the specimen and continue at step 6. The standard workflow below remains available.
 
 ### 4. Register the tube on the phone
 
@@ -157,11 +172,11 @@ Open [SpecimenSafe on localhost](http://localhost:3140). The first startup creat
 
 | Task | Command |
 | --- | --- |
-| Stop both services | `docker compose stop` |
+| Stop all services | `docker compose stop` |
 | Start them again | `docker compose start` |
 | Follow service logs | `docker compose logs -f` |
 
-Local SQLite data persists in the `specimensafe_records` volume. Removing the volume erases those records.
+Open the [hospital portal](http://localhost:3140/hospital) to register patients, place orders or review lab updates. Local data persists in the paired `specimensafe_records` and `specimensafe_hospital_records` volumes. Back up and restore them together.
 
 ## Architecture
 
@@ -169,10 +184,13 @@ Local SQLite data persists in the `specimensafe_records` volume. Removing the vo
 | --- | --- |
 | Interface | Next.js App Router, React, TypeScript, Tailwind CSS and Radix UI |
 | QR workflow | Python qrcode and Pillow generate QR images. The browser assembles the labels and uses ZXing to decode scans. |
-| API | FastAPI handles role permissions, session cookies, identity checks and specimen transitions. |
-| Storage | SQLite stores patient and specimen links, QR references, verification checks and audit events. |
+| Hospital API | The private FastAPI service owns patient demographics, wristband tokens, orders and a copy of the latest lab status in hospital.db. |
+| SpecimenSafe API | FastAPI handles staff sessions, permissions, collection, printing, verification, holds, dispatch, lab testing and audit history in specimens.db. |
+| Integration | The gateway calls the hospital API over HTTP. Local patient and order copies support specimen joins and previous labels. The two services never open each other's database. |
 
-Local Compose runs Next.js and FastAPI as separate services. The hosted demo serves an exported Next.js interface and FastAPI from one container.
+Compose runs Next.js, SpecimenSafe and the simulated hospital as three services. The Render image runs both APIs in one container and serves the exported Next.js pages. Set `HIS_URL` on the API service to use another compatible simulator. Both services must use the same `HIS_KEY`. The Compose default is for isolated fictional demos only.
+
+On first connection the gateway imports existing demo records and wristbands into the empty hospital database. New patient scans require a live hospital lookup. When the hospital is unavailable, saved specimen changes stay in a durable queue. The gateway retries every 30 seconds and on **Hospital portal → Retry sync**. The portal reports the queue size. Older updates cannot overwrite a newer status.
 
 For local setup, `DEMO_PASSWORD` sets the initial account password when the database is created. Enter a custom password manually because the role buttons use the default. Collection times are entered in browser-local time, stored in UTC and shown in the facility time zone, initially `Asia/Karachi`.
 
@@ -194,7 +212,7 @@ docker compose run --rm --no-deps api python test_cases.py
 docker compose run --rm --no-deps api python test_flow.py
 ```
 
-The [test matrix](TEST_CASES.md) covers 20 API regression cases, the integration and performance suite, and four browser suites. The [hosted demo checks](tests/render.cjs) also verify cross-browser sharing and independent sign-out, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
+The [test matrix](TEST_CASES.md) covers 25 API regression cases, the integration and performance suite, and five browser suites. The [hosted demo checks](tests/render.cjs) also verify cross-browser sharing and independent sign-out, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
 
 ## Project documentation
 

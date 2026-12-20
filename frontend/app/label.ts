@@ -7,6 +7,7 @@ export async function exportLabel(record: any, action: string) {
   const text = [
     record.ref,
     record.name,
+    ...(record.age != null ? ["Age " + record.age + " years"] : []),
     "MRN " + record.mrn,
     ...(record.status
       ? [

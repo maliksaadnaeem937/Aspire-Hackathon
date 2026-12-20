@@ -1,3 +1,6 @@
+import integration as his
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import os, sqlite3, secrets, hashlib, json, time, io, re
 from threading import BoundedSemaphore
 from datetime import datetime, timezone, timedelta, date
@@ -25,13 +28,31 @@ class TransactionRoute(APIRoute):
             response = await handler(request)
             db = getattr(request.state, "transaction", None)
             if db is not None:
+                queued = db.execute("select 1 from outbox limit 1").fetchone()
                 await run_in_threadpool(db.commit)
+                if queued and request.method == "POST":
+                    await run_in_threadpool(his.deliver, connect)
             return response
 
         return committed
 
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(app):
+    async def retry_updates():
+        while True:
+            await asyncio.sleep(30)
+            await run_in_threadpool(his.deliver, connect)
+    job = asyncio.create_task(retry_updates())
+    try:
+        yield
+    finally:
+        job.cancel()
+        with suppress(asyncio.CancelledError):
+            await job
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.router.route_class = TransactionRoute
 V = "/api/v1"
 DOCTOR = "Doctor"
@@ -104,10 +125,10 @@ def connect(database=None):
 
 
 def event(c, u, action, ref="", detail="", pid=None, sid=None):
-    c.execute(
+    return c.execute(
         "insert into events(actor,action,ref,detail,pid,sid,at) values(?,?,?,?,?,?,?)",
         (u["username"], action, ref, detail, pid, sid, stamp()),
-    )
+    ).lastrowid
 
 
 def issue(c, pid=None, sid=None):
@@ -232,6 +253,8 @@ def migrate_orders(c):
 
 
 initialize()
+with connect() as database:
+    his.setup(database)
 
 
 @app.middleware("http")
@@ -350,6 +373,7 @@ def me(ctx=Depends(session)):
     }
 
 
+@app.post(V + "/hospital/patients", status_code=201)
 @app.post(V + "/patients", status_code=201)
 def register(body: dict, ctx=Depends(session)):
     c, u = ctx
@@ -379,14 +403,10 @@ def register(body: dict, ctx=Depends(session)):
         raise HTTPException(
             409, "Similar patient found. Review the existing patient before continuing."
         )
-    id = c.execute(
-        "insert into patients(mrn,name,dob,created,creator) values(?,?,?,?,?)",
-        (mrn, name, dob, stamp(), u["username"]),
-    ).lastrowid
-    ref = f"PAT-{id:06}"
-    c.execute("update patients set ref=? where id=?", (ref, id))
-    issue(c, pid=id)
-    event(c, u, "Patient registered", ref, pid=id)
+    audit = event(c, u, "Patient registered")
+    record = his.call(c, "patients", mrn=mrn, name=name, dob=dob, creator=u["username"])
+    id = his.cache_patient(c, record)
+    c.execute("update events set pid=?,ref=? where rowid=?", (id, record["ref"], audit))
     return patient(c, id)
 
 
@@ -398,17 +418,13 @@ def listing(c, query, params, page):
     }
 
 
+@app.post(V + "/hospital/patients/search")
 @app.post(V + "/patients/search")
 def search(body: dict, page: int = 1, ctx=Depends(session)):
     c, u = ctx
     require(u["role"] != LAB)
     q = str(body.get("q", "")).strip().upper()
-    return listing(
-        c,
-        "select * from patients where instr(upper(name),?) or mrn=? or ref=? order by id desc",
-        (q, q, q),
-        page,
-    )
+    return his.call(c, "patients/search", q=q, page=page)
 
 
 ORDER_QUERY = """select o.id,o.ref,o.pid,o.doctor,o.test,o.kind,o.priority,o.created,o.sid,
@@ -418,6 +434,7 @@ ORDER_QUERY = """select o.id,o.ref,o.pid,o.doctor,o.test,o.kind,o.priority,o.cre
     from orders o join patients p on p.id=o.pid left join specimens s on s.id=o.sid """
 
 
+@app.post(V + "/hospital/orders", status_code=201)
 @app.post(V + "/orders", status_code=201)
 def place_order(body: dict, ctx=Depends(session)):
     c, u = ctx
@@ -432,26 +449,35 @@ def place_order(body: dict, ctx=Depends(session)):
         require((pid, kind, test, priority) == tuple(old[k] for k in ("pid","kind","test","priority")),
                 "Order changed. Review existing orders.", 409)
         return old
-    oid = c.execute("""insert into orders(pid,doctor,kind,test,priority,created,request_key)
-                       values(?,?,?,?,?,?,?)""", (pid, u["username"], kind, test, priority, stamp(), key)).lastrowid
-    ref = f"ORD-{oid:06}"
-    c.execute("update orders set ref=? where id=?", (ref, oid))
+    order = his.call(c, "orders", pid=pid, doctor=u["username"], kind=kind,
+                     test=test, priority=priority, request_key=key)
+    ref = his.cache_order(c, order)
+    oid = order["id"]
     event(c, u, "Test ordered", ref, priority + " · " + test, pid)
     return one(c, ORDER_QUERY + "where o.id=?", oid)
 
 
+@app.get(V + "/hospital/orders")
 @app.get(V + "/orders")
 def orders(page: int = 1, q: str = "", pending: bool = False, ctx=Depends(session)):
     c, _ = ctx
-    term = q.strip().upper()
-    sql = ORDER_QUERY + """where (instr(upper(p.name),?) or p.mrn=? or p.ref=? or o.ref=?
-                            or s.ref=? or instr(upper(o.test),?)) """
-    if pending:
-        sql += "and o.sid is null and o.cancelled is null "
-    return listing(c, sql + "order by (o.sid is null and o.cancelled is null) desc, (o.priority='Urgent') desc, o.id desc",
-                   (term,) * 6, page)
+    his.flush(c)
+    return his.call(c, "orders/search", q=q.strip().upper(), pending=pending, page=page)
 
 
+@app.get(V + "/hospital/status")
+def hospital_status(ctx=Depends(session)):
+    c, _ = ctx
+    pending = one(c, "select count(*) n from outbox")["n"]
+    try:
+        his.flush(c)
+        orders = his.call(c, "orders/search", q="", pending=False, page=1)
+        return {"online": True, "queued": 0, "orders": orders}
+    except HTTPException:
+        return {"online": False, "queued": pending, "orders": None}
+
+
+@app.post(V + "/hospital/orders/{id}/cancel")
 @app.post(V + "/orders/{id}/cancel")
 def cancel_order(id: int, body: dict, ctx=Depends(session)):
     c, u = ctx
@@ -461,13 +487,16 @@ def cancel_order(id: int, body: dict, ctx=Depends(session)):
     require(order["doctor"] == u["username"])
     c.execute("update orders set cancelled=? where id=?", (stamp(), id))
     event(c, u, "Order cancelled", order["ref"], field(body, "reason", 200), order["pid"])
+    his.call(c, "orders/cancel", id=id, doctor=u["username"])
     return {"ok": True}
 
 
+@app.get(V + "/hospital/patients/{id}")
 @app.get(V + "/patients/{id}")
 def profile(id: int, page: int = 1, ctx=Depends(session)):
     c, u = ctx
     require(u["role"] != LAB)
+    his.lookup(c, f"PAT-{id:06}")
     p = patient(c, id)
     event(c, u, "Patient opened", p["ref"], pid=id)
     pending = rows(c, ORDER_QUERY + """where o.pid=? and o.sid is null and o.cancelled is null
@@ -524,6 +553,13 @@ def details(id: int, ctx=Depends(session)):
 
 def resolve(c, kind, value):
     require(kind in ("patient", "specimen"), "Select a record type.", 422)
+    if kind == "patient":
+        try:
+            return his.lookup(c, value)
+        except HTTPException as exc:
+            if exc.status_code == 404 and HOSTED and re.fullmatch(r"P[.]1[.][A-Za-z0-9_-]{32}", value):
+                raise HTTPException(404, "QR read, but this label is inactive. Check for a replacement label or a demo reset.")
+            raise
     table, col, prefix = (
         ("patients", "pid", "PAT") if kind == "patient" else ("specimens", "sid", "SPC")
     )
@@ -737,6 +773,75 @@ def transition(id: int, body: dict, ctx=Depends(session)):
     return save_result(c, u, body, sig, id)
 
 
+def emergency_patient(c, value):
+    if re.match(r"^(SPC-|S[.])", value, re.I):
+        raise HTTPException(404, "Scan a patient barcode, not a specimen.")
+    return patient(c, his.lookup(c, value, mrn=not re.match(r"^P[.]", value, re.I)))
+
+
+@app.post(V + "/emergency/lookup")
+def emergency_lookup(body: dict, ctx=Depends(session)):
+    c, u = ctx
+    require(u["role"] in (ADMIN, COL))
+    c.execute("delete from checks where expires<? or session=?", (time.time(), u["key"]))
+    try:
+        p = emergency_patient(c, field(body, "value"))
+    except HTTPException as exc:
+        event(c, u, "Emergency lookup failed")
+        return JSONResponse({"detail": exc.detail}, exc.status_code)
+    key = secrets.token_urlsafe()
+    c.execute("insert into checks values(?,?,?,?,?,?,?)",
+              (key, u["key"], p["id"], None, p["version"], "Emergency", time.time() + 120))
+    zone = one(c, "select zone from facility where id=1")["zone"]
+    today = datetime.now(ZoneInfo(zone)).date()
+    dob = date.fromisoformat(p["dob"])
+    age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    pending = rows(c, """select ref,kind,test,priority from orders
+                      where pid=? and sid is null and cancelled is null
+                      order by (priority='Urgent') desc,id desc""", p["id"])
+    event(c, u, "Emergency lookup", p["ref"], pid=p["id"])
+    return dict(name=p["name"], age=age, ref=p["ref"], mrn=p["mrn"], pending=pending, check=key)
+
+
+@app.post(V + "/emergency/collect", status_code=201)
+def emergency_collect(body: dict, ctx=Depends(session)):
+    # The lookup is single-use. Retrying a lost response returns the same tube.
+    c, u = ctx
+    require(u["role"] in (ADMIN, COL))
+    key = field(body, "check")
+    payload = {**body, "retry": digest("emergency:" + key)}
+    saved, sig = retry(c, u, payload, "emergency")
+    if saved:
+        return specimen(c, saved["sid"])
+    p = emergency_patient(c, field(body, "value"))
+    require(body.get("confirmed") is True, "Confirm patient and collection.", 422)
+    consume(c, u, body, p["id"], None, p["version"], "Emergency")
+    kind, test = field(body, "kind"), field(body, "test")
+    if body.get("order"):
+        ref = field(body, "order")
+    else:
+        require(body.get("external") is True and kind in ("Whole blood", "Serum", "Plasma"),
+                "Confirm an external test request and specimen type.", 422)
+        pending = one(c, """select id from orders where pid=? and kind=? and test=? collate nocase
+                          and cancelled is null and sid is null and request_key is not ?""",
+                      p["id"], kind, test, payload["retry"])
+        require(not pending, "This test is already pending. Select the existing order.", 409)
+        order = his.call(c, "orders", pid=p["id"], doctor="External request", kind=kind,
+                         test=test, priority="Urgent", request_key=payload["retry"])
+        ref = his.cache_order(c, order)
+        event(c, u, "External request recorded", ref, test, p["id"])
+    # Reuse standard registration and collection in this same SQLite transaction.
+    check = checks(dict(patient=p["ref"], purpose="Register", confirmed=True), ctx)
+    s = create(dict(patient=p["ref"], check=check["check"], order=ref, kind=kind,
+                    test=test, accession="EM-" + secrets.token_hex(8),
+                    retry=digest("register:" + key)), ctx)
+    transition(s["id"], dict(status="Collected", version=s["version"], patient=p["ref"],
+                             collector=u["username"], collected=stamp(), confirmed=True,
+                             retry=digest("collect:" + key)), ctx)
+    event(c, u, "Emergency collection", s["ref"], ref, p["id"], s["id"])
+    return save_result(c, u, payload, sig, s["id"])
+
+
 @app.post(V + "/specimens/{id}/holds")
 def hold(id: int, body: dict, ctx=Depends(session)):
     c, u = ctx
@@ -802,10 +907,15 @@ def replace(id: int, body: dict, ctx=Depends(session)):
     c, u = ctx
     require(u["role"] == ADMIN)
     row = code(c, u, id)
-    c.execute("update codes set revoked=? where id=?", (stamp(), id))
-    issue(c, row["pid"], row["sid"])
+    reason = field(body, "reason")
+    if row["pid"]:
+        current = patient(c, row["pid"])
+        his.cache_patient(c, his.call(c, "patients/replace", id=row["pid"], version=current["version"]))
+    else:
+        c.execute("update codes set revoked=? where id=?", (stamp(), id))
+        issue(c, sid=row["sid"])
     c.execute("delete from checks where pid=? or sid=?", (row["pid"], row["sid"]))
-    event(c, u, "QR replaced", str(id), field(body, "reason"), row["pid"], row["sid"])
+    event(c, u, "QR replaced", str(id), reason, row["pid"], row["sid"])
     return patient(c, row["pid"]) if row["pid"] else specimen(c, row["sid"])
 
 

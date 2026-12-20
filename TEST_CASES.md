@@ -2,6 +2,10 @@
 
 The automated suite uses fictional records and the isolated Compose configuration. Run it from the repository root after building both services. See [setup](README.md#run-the-tests). The suite fails on a failed assertion or a browser timeout. A fresh QA database starts with eight patients and 24 specimens.
 
+The browser lifecycle test runs twice. The second pass starts at /hospital, uses Emergency Mode for collection, prints a sticker and verifies that the hospital sees the completed test after lab receipt.
+
+The [outage test](tests/outage.cjs) stops the isolated hospital container, checks that a fresh patient lookup fails, records a hold in SpecimenSafe and verifies that one status update reaches the hospital after restart.
+
 ## API regression cases
 
 Each numbered row maps to a separate method in [test_cases.py](backend/test_cases.py). Each method starts with an independent copy of the seed database.
@@ -28,6 +32,11 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | 18 | Place, retry and cancel orders. Attempt unauthorized creation, altered tests and duplicate registration | Only doctors order. Only an active order for the selected patient can be used once |
 | 19 | Scan the wrong bedside patient and compare a tube with a different order after a successful check | Block collection and receipt, invalidate the earlier receipt check |
 | 20 | Upgrade a temporary v1 database twice | Existing QR tokens and specimen IDs still resolve, and historical orders appear once |
+| 21 | Emergency external request, patient mismatch, retry, dispatch and lab check | Reject a switched patient, save one urgent tube and match it at receipt |
+| 22 | Emergency pending order | Preserve the ordering doctor and reject duplication, altered details and stale orders |
+| 23 | Emergency access and rescan | Refuse doctor and lab access, reject specimen codes and invalidate a previous lookup |
+| 24 | Change an isolated hospital patient record | Emergency lookup and the portal reflect the new name |
+| 25 | Interrupt the hospital API, save a hold, then reconnect | Lookups fail closed and one queued status reaches the hospital |
 
 ## Integration suites
 
@@ -39,6 +48,7 @@ Each numbered row maps to a separate method in [test_cases.py](backend/test_case
 | [Lifecycle](tests/lifecycle.cjs) | Use independent Admin, Doctor, Collection and Lab contexts. Order, scan at bedside, dispatch, reject a mismatched order check and receive with a specimen QR alone | Complete the specimen and remove label export actions |
 | [Administration](tests/admin.cjs) | Create and toggle a staff account, update facility, check audit and reports, simulate camera denial and print callback, upload JPEG and a two-code PNG | Reflect the changes, prepare the print image, recover via upload and reject ambiguous input |
 | [Browser edge cases](tests/edge.cjs) | Try a missing ID, abort a lookup, recover, upload oversized input, switch simulated cameras, stop and navigate away | Clear stale results, allow retry, stop all tracks and retain keyboard focus visibility on the narrow dashboard |
+| [Emergency Mode](tests/emergency.cjs) | Reject a specimen ID, upload Code 128, collect and reprint, then look up another MRN on mobile | Print the same sticker twice and clear the first patient |
 
 The [hosted preview suite](tests/render.cjs) checks cross-device QR lookup, independent sign-out, refresh and idle timeout on the [temporary Render build](DEPLOY.md#test-the-single-service-image-locally).
 

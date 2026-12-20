@@ -9,3 +9,5 @@
 !backend/requirements.txt
 !backend/main.py
 !backend/hosted.py
+!backend/hospital.py
+!backend/integration.py
