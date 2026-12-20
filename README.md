@@ -21,13 +21,17 @@ docker compose ps
 
 Open [SpecimenSafe](http://localhost:3140). The first build downloads Node and Python packages. Subsequent starts can use `docker compose up -d`. Run `docker compose down` to stop. The named volume `specimensafe_records` keeps the SQLite database across restarts. Removing the volume erases all records.
 
-| Demo username | What to try |
-| --- | --- |
-| admin | Register patients, create specimens, manage accounts, review holds, settings and reports |
-| collection | Register, collect, verify and dispatch |
-| lab | Compare the incoming specimen with an independent patient reference, receive, reject and record testing progress |
+## Demo credentials
 
-The default password for these demo accounts is `DemoSafe!42`. Select a role to fill the sign-in form. The first startup seeds eight fictional people and 24 specimens. The app binds to loopback only. Do not expose this demo to the internet or use clinical records.
+Open [the local sign-in page](http://localhost:3140). Under **Try a demo account**, choose **Admin**, **Collection** or **Lab** to fill the username and password automatically. Select **Sign in**.
+
+| Role | Username | What to try |
+| --- | --- | --- |
+| Administrator | `admin` | Register patients, create specimens, manage accounts and review holds and reports |
+| Collection staff | `collection` | Register, collect, verify and dispatch |
+| Lab technician | `lab` | Verify incoming specimens, receive or reject them and record testing progress |
+
+If you set `DEMO_PASSWORD` before the first startup, enter that password manually. The first startup seeds eight fictional people and 24 specimens. The app binds to loopback only. Do not expose this demo to the internet or use clinical records.
 
 ## Walkthrough
 
