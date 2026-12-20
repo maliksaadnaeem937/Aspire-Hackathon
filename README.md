@@ -1,24 +1,60 @@
 # SpecimenSafe
 
-**[Open the live SpecimenSafe demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials)
+**[Open the live demo](https://specimensafe.onrender.com/)** · [Demo credentials](#demo-credentials) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
-Judges can choose **Admin**, **Collection** or **Lab** and select **Sign in**. No installation is needed. The first visit after inactivity may take about a minute.
+SpecimenSafe is a web app for labeling and tracking blood samples. After observing manual labeling at RIC, we built a prototype that lets staff retrieve a patient record, generate a distinct QR label for each specimen and check the two records before dispatch and lab receipt.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fmaliksaadnaeem937%2FAspire-Hackathon)
+**For judges** — Open the demo, choose **Admin** and select **Sign in**. No installation or camera is required. The first visit after inactivity may take about a minute.
 
-[Free Render deployment guide](DEPLOY.md) · Organizers deploy once and share the assigned HTTPS link. Judges can use a browser without Docker. Hosted data is temporary and isolated by browser.
+## Try a mismatch
 
-SpecimenSafe is a browser-based hackathon prototype for registering patients, labeling blood samples and tracking specimens from collection to lab reception and completion. The team observed manual labeling at RIC. This prototype lets staff compare a patient QR with a specimen QR before dispatch and receipt.
+Use the fictional records already in the demo. This check takes about a minute and leaves the specimen status unchanged.
 
-**Use fictional records only.** A match confirms a database relationship. Staff still need to verify the person and the physical sample independently. The demo has no connection to RIC systems and has not been clinically validated.
+1. Open **Verify** in the sidebar. Choose **Manual**, enter the patient ID below and select **Find patient**.
+2. Choose **Manual** again, enter the specimen ID and select **Find specimen**.
+3. Select **Start over** and repeat with the second patient. Keep the specimen ID the same.
 
-![SpecimenSafe dashboard with fictional patient counts, specimen activity and work queues](docs/dashboard.png)
+| Attempt | Patient ID | Specimen ID | Expected result |
+| --- | --- | --- | --- |
+| 1. Iris Sample | `PAT-000001` | `SPC-000023` | **Patient mismatch.** Processing is blocked. |
+| 2. Zara Sample | `PAT-000007` | `SPC-000023` | **Records match.** The specimen belongs to Zara’s record. |
 
-[Project specification](SpecimenSafe.md) · [PDF](SpecimenSafe.pdf) · [API](API.md) · [Test cases](TEST_CASES.md)
+Open **Audit log** to see both comparisons. A match confirms the stored association only. Staff must still verify the person and the physical sample independently.
 
-## Start and stop
+## Demo credentials
 
-Install Docker Desktop with Linux containers and a current Docker Compose release. Clone the repository, or skip the first two commands if you already have the project folder open.
+The role buttons fill in the credentials automatically. Sign out from the sidebar to try another role.
+
+| Role | Username | Demo password | What to try |
+| --- | --- | --- | --- |
+| Administrator | `admin` | `DemoSafe!42` | Register patients, create specimens, manage accounts and review holds and reports |
+| Collection staff | `collection` | `DemoSafe!42` | Register, collect, verify and dispatch |
+| Lab technician | `lab` | `DemoSafe!42` | Verify incoming specimens, receive or reject them and record testing progress |
+
+> **Use fictional data only.** SpecimenSafe has no connection to RIC systems and has not been clinically validated. Each browser profile gets a separate, temporary workspace. Stay in the same browser when switching roles or reusing QR images. A server restart can reset the records and invalidate saved codes.
+
+![SpecimenSafe dashboard showing the seven-day activity chart, work queue and recent specimens](docs/dashboard.png)
+
+## Follow a sample from collection to the lab
+
+1. **Register a patient.** Sign in as **Collection** and open **Register patient**. Enter a fictional name, date of birth and unique medical record number (MRN). Verify the details against a separate case card, then save and download the patient QR.
+2. **Create the label.** Select **Add specimen**. Enter a unique accession number, specimen type and requested test. Register the specimen, then select **Confirm collection**. Check the time and collector before downloading the specimen label.
+3. **Verify and dispatch.** Select **Verify & dispatch**. Upload the patient QR and specimen label separately. Check the displayed details and explicitly confirm dispatch. Scanning alone never moves a specimen to the next stage.
+4. **Receive and complete.** Switch to **Lab** in the same browser. Open **Reception**, select the specimen and choose **Verify & receive**. Repeat the comparison, confirm receipt, then start and complete testing.
+5. **Review the history.** Switch to **Admin** to inspect the timeline, audit log and reports. A hold blocks processing and label export until reviewed.
+
+### Scanning and printing
+
+- **Camera** uses the browser’s camera permission. Use the live HTTPS site on a phone or localhost on a laptop.
+- **Upload** works on a single device. Choose one clear QR per PNG or JPEG up to 5 MB. The browser decodes it locally and sends only the reference to the API.
+- **Manual** accepts the patient or specimen ID printed on the label.
+- **Print** opens the browser print dialog. The audit log records the request. It cannot confirm that a printer produced the label.
+
+QR codes contain an opaque reference. The surrounding label can display identifying details. Replacing a code revokes its token, but previously downloaded images remain on the device.
+
+## Run locally
+
+Install Git and Docker Desktop with Linux containers and Docker Compose. From an existing checkout, skip the first two commands.
 
 ```powershell
 git clone https://github.com/maliksaadnaeem937/Aspire-Hackathon.git
@@ -27,41 +63,28 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open [SpecimenSafe](http://localhost:3140). The first build downloads Node and Python packages. Subsequent starts can use `docker compose up -d`. Run `docker compose down` to stop. The named volume `specimensafe_records` keeps the SQLite database across restarts. Removing the volume erases all records.
+Open [SpecimenSafe on localhost](http://localhost:3140). The first startup creates eight fictional patients and 24 specimens. The local app binds to this computer only.
 
-## Demo credentials
+| Task | Command |
+| --- | --- |
+| Stop both services | `docker compose stop` |
+| Start them again | `docker compose start` |
+| Follow service logs | `docker compose logs -f` |
 
-Open [the local sign-in page](http://localhost:3140). Under **Try a demo account**, choose **Admin**, **Collection** or **Lab** to fill the username and password automatically. Select **Sign in**.
+Local SQLite data persists in the `specimensafe_records` volume. Removing the volume erases those records.
 
-| Role | Username | Demo password | What to try |
-| --- | --- | --- | --- |
-| Administrator | `admin` | `DemoSafe!42` | Register patients, create specimens, manage accounts and review holds and reports |
-| Collection staff | `collection` | `DemoSafe!42` | Register, collect, verify and dispatch |
-| Lab technician | `lab` | `DemoSafe!42` | Verify incoming specimens, receive or reject them and record testing progress |
+## Architecture
 
-If you set `DEMO_PASSWORD` before the first startup, enter that password manually. The first startup seeds eight fictional people and 24 specimens. Local Compose binds to loopback only. For an online demonstration, use the dedicated Render configuration and fictional data only.
+| Component | Implementation |
+| --- | --- |
+| Interface | Next.js App Router, React, TypeScript, Tailwind CSS and Radix UI |
+| QR workflow | Python qrcode and Pillow generate QR images. The browser assembles the labels and uses html5-qrcode to decode scans. |
+| API | FastAPI handles role permissions, session cookies, identity checks and specimen transitions. |
+| Storage | SQLite stores patient and specimen links, QR references, verification checks and audit events. |
 
-## Walkthrough
+Local Compose runs Next.js and FastAPI as separate services. The hosted demo serves an exported Next.js interface and FastAPI from one container.
 
-1. Sign in as **Collection**. Choose **Register patient**. Use a fictional name, a new MRN and birth date. Verify against your independent demo card and save. Download the patient QR image.
-2. Choose **Add specimen**, enter a unique accession, type and requested test, confirm the patient and register the specimen. Choose **Confirm collection** and check the collector and collection time. Download the generated label.
-3. Open **Scan QR**, select **Patient** or **Specimen** and choose **Upload**. Upload the matching image. Alternatively, type its PAT- or SPC- ID in Manual mode. Names, medical details and human-readable IDs appear on the demo label. The QR payload contains only a typed opaque reference.
-4. Try **Verify** with an unrelated patient and your specimen. Expect a blocked mismatch with no state change. Start over with the correct patient and specimen. Check the details, then confirm dispatch. A match compares stored identifiers only.
-5. Sign out using the sidebar. Sign in as **Lab**. In **Reception**, open the in-transit specimen, choose **Verify & receive** and provide both independent codes again. Confirm receipt, start testing and complete it. Use a different sample to try rejection.
-6. Sign in as **Admin** to inspect the audit log and reports. A hold blocks movement and exports. Review holds in Specimens using the On hold filter. QR replacement revokes the prior token. Previously saved images cannot be recalled.
-
-## Scanning and printing
-
-On localhost, allow camera access after selecting Start scanning or use file upload. To scan a QR shown on the same device, save and upload its image. Use one clear QR per PNG or JPEG up to 5 MB. The browser decodes images locally. The API receives the reference. Optional print uses the browser print dialog. A print event means the dialog was requested.
-
-The default Compose configuration is laptop-only. Phone access requires a separately configured trusted HTTPS endpoint, appropriate network restrictions and secure cookies. A phone's localhost points to the phone itself.
-
-## Configuration and architecture
-
-- Next.js App Router with React, TypeScript, Tailwind, Radix dialog and shadcn-style button variants. The Next server forwards /api requests to FastAPI on Docker's internal network.
-- FastAPI, Argon2 passwords, short-lived sessions, SQLite and Python QR generation. See [API notes](API.md) and [design](SpecimenSafe.md).
-- `DEMO_PASSWORD` overrides the seeded password on first startup only. The role buttons fill the documented default, so enter a custom password manually. `SECURE_COOKIE=1` is for HTTPS deployments. The container stores `DATABASE` at /data/specimens.db.
-- The facility time zone defaults to Asia/Karachi and can be changed in Settings. Collection forms use the browser's local time, store UTC and display the facility time in history.
+For local setup, `DEMO_PASSWORD` sets the initial account password when the database is created. Enter a custom password manually because the role buttons use the default. Collection times are entered in browser-local time, stored in UTC and shown in the facility time zone, initially `Asia/Karachi`.
 
 ## Run the tests
 
@@ -81,10 +104,8 @@ docker compose run --rm --no-deps api python test_cases.py
 docker compose run --rm --no-deps api python test_flow.py
 ```
 
-## Verification results
+The [test matrix](TEST_CASES.md) covers 17 API regression cases, the integration and performance suite, and four browser suites. The [hosted demo checks](tests/render.cjs) also verify workspace isolation, refresh and idle sign-out. Camera tests use synthetic video and print tests check the browser handoff. Physical devices and clinical workflows need separate validation.
 
-The local Docker run passed all 17 API regression cases, the integration and performance suite, and four Playwright browser suites. The 95th percentile was 26.4 ms for 100 in-process lookups across 1,000 fictional patients. This measurement excludes browser, camera and network time.
+## Project documentation
 
-Chrome tests included a complete two-role specimen handoff, matching and mismatched records, PNG and JPEG lookup, camera permission denial, simulated camera switching and cleanup, print handoff, staff access changes, offline recovery and narrow-screen checks.
-
-The [test matrix](TEST_CASES.md) lists individual expectations and outstanding manual checks. Camera tests use synthetic video. The print test intercepts the browser handoff. On browsers without native multi-code detection, the fallback checks image halves and can miss overlapping codes. Use one QR per image.
+[Specification](SpecimenSafe.md) · [PDF](SpecimenSafe.pdf) · [Editable Word document](SpecimenSafe.docx) · [API reference](API.md) · [Test cases](TEST_CASES.md) · [Hosting guide](DEPLOY.md)
