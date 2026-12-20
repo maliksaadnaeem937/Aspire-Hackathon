@@ -1,8 +1,10 @@
 # SpecimenSafe
 
-**[Open SpecimenSafe](https://specimensafe.onrender.com/)** · [Open the hospital portal](https://specimensafe.onrender.com/hospital) · [Demo credentials](#demo-credentials) · [Emergency Mode](#emergency-mode) · [Laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
+**[Watch the demo (1:54)](https://raw.githubusercontent.com/maliksaadnaeem937/Aspire-Hackathon/main/SpecimenSafe-Hackathon.mp4)** · **[Download the PowerPoint (9 slides)](https://github.com/maliksaadnaeem937/Aspire-Hackathon/raw/refs/heads/main/docs/SpecimenSafe-Hackathon.pptx)** · **[Open SpecimenSafe](https://specimensafe.onrender.com/)**
 
 **Scan the patient's existing hospital barcode, select the requested test and print a tube sticker on one screen.**
+
+[Open the hospital portal](https://specimensafe.onrender.com/hospital) · [Demo credentials](#demo-credentials) · [Emergency Mode](#emergency-mode) · [Laptop and phone guide](#laptop-and-phone-walkthrough) · [Try a mismatch](#try-a-mismatch) · [Run locally](#run-locally)
 
 ## The problem we observed at RIC
 
