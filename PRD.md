@@ -1,53 +1,51 @@
 # SpecimenSafe product requirements
 
-Hackathon prototype, version 0.4
+Version 1.0, hackathon prototype
 
-## Product decision
+## Emergency labeling at RIC
 
-SpecimenSafe should stop a tube assigned to one patient from being dispatched under another patient’s identity. At lab reception, it should let a technician check the tube against the doctor’s order even when the patient is elsewhere.
+At Rawalpindi Institute of Cardiology (RIC), our team saw staff label blood tubes by hand even though emergency patients already had hospital barcodes. Copying a name or medical record number (MRN) takes time and introduces another opportunity to confuse two patients.
 
-The team observed manual blood sample labeling at RIC. Copying details by hand creates opportunities to mix up patients or tubes. The prototype reuses a registered identity and an order, then asks staff to verify the association at each handoff.
+SpecimenSafe must let a collector scan an existing hospital barcode, check the patient’s name and age, select the requested test and print a tube sticker on one screen. The patient should not have to register again at the collection workstation.
 
-## Who uses the product
+## Who does what
 
-| Role | Decision the product must support |
+| Role | Responsibility in the demonstration |
 | --- | --- |
-| Administrator | Is this a new patient? Register or retrieve the patient, issue a QR label and review exceptions and history. |
-| Doctor | What tests does this patient need? Place a routine or urgent order and follow its progress. |
-| Collection staff | Does the patient match the selected order and labeled tube? Confirm collection and verify both codes before dispatch. |
-| Lab technician | Is this the expected tube? Compare it with the order, accept or reject it and track testing through completion. |
+| Administrator | Find or register a fictional patient in the hospital portal, issue a wristband QR and review exceptions, staff access and audit history. |
+| Doctor | Place a routine or urgent test order in the hospital portal and follow its progress through completion. |
+| Collection staff | Confirm identity, record collection, print the sticker and compare the wristband with the tube before dispatch. |
+| Lab technician | Verify an incoming tube against the expected order, accept or reject it and record testing progress. |
 
-## Scope and limits
+## What the prototype demonstrates
 
-The [live demo](https://specimensafe.onrender.com/) simulates one facility with fictional records. A laptop and phone can share the workflow through a browser. It requires no dedicated scanner, printer, installed app or device pairing.
+The [simulated hospital portal](https://specimensafe.onrender.com/hospital) stands in for the hospital’s existing system. [SpecimenSafe](https://specimensafe.onrender.com/) exchanges records with it through REST APIs. Browsers share the same deployment without device pairing. Use fictional data only.
 
-A match confirms a stored association. The software cannot establish whose blood is physically inside a tube. Staff must check the person and sample independently. The demo has no RIC connection, clinical results, diagnostic interpretation or approval for patient care.
+The prototype has no connection to RIC and no approval for clinical use. It compares stored identifiers and cannot determine whose blood is in a tube. Staff must independently check the person and sample. The demo reports test status only. It produces no diagnostic results.
 
 ## Registration, orders and collection
 
-The following requirements define the minimum workflow. Each step must preserve the link between the patient, the order and the individual specimen.
+### R1. Reuse the hospital identity
 
-### R1. Establish one patient identity
+Hospital staff can find an existing patient by name, patient ID or MRN. For a new fictional record, an administrator or collector enters a name, birth date and unique MRN in the hospital portal. Preserve leading zeros, reject future dates and request review for a matching name and birth date. The hospital issues a PAT reference and a wristband QR.
 
-An administrator or collector can find a patient by name, patient ID or medical record number (MRN). Registration requires a name, birth date and unique MRN. Preserve leading zeros, reject future dates and request review when a name and birth date already match.
+### R2. Select the requested test
 
-Assign a PAT reference and a patient QR. Scanning retrieves the saved identity. An unknown code must leave the selection empty and must never create a patient.
+Only doctors place doctor orders. Save the patient, specimen type, tests, priority, doctor and time under an ORD reference. Show urgent pending orders first. Allow the ordering doctor to cancel a pending request with a reason. One order covers one tube and may list several tests.
 
-### R2. Capture the doctor’s request
+Emergency Mode also accepts an urgent request made outside the application. Require the collector to confirm the request, test and specimen type. Record it as an external request and identify the staff member in the audit log. If a matching order is pending, use that order.
 
-Only a doctor can place an order. Record the selected patient, specimen type, requested tests, routine or urgent priority, ordering account and time. Assign an ORD reference. Show pending orders first, with urgent requests ahead of routine requests.
+### R3. Collect and print in Emergency Mode
 
-One order covers one tube and may list several tests. A second tube requires a separate order. The ordering doctor can cancel a pending request with a reason. Once registered, the order follows the specimen’s status.
+When an administrator or collector signs in at the main site, open Emergency Mode. Look up the scanned reference through the hospital API. Display the name, age in years, MRN, PAT reference and pending orders. Never create a patient from a failed lookup.
 
-### R3. Register the expected tube
+On the same screen, require the selected test and confirmation of identity, tube and simulated collection within two minutes. Record the signed-in collector and server time, generate an accession and SPC reference, mark the tube Collected and open the print dialog.
 
-An administrator or collector selects a pending order for the confirmed patient and supplies a unique accession number. The server copies the ordered specimen type and tests. Reject a cancelled, already used or wrong-patient order. Issue an SPC reference and mark the specimen Registered.
+### R4. Preserve the standard collection workflow
 
-### R4. Verify identity and issue the label
+An administrator or collector can instead supply a unique accession and register a tube against a pending order. Copy the ordered tests and specimen type. Reject wrong-patient, cancelled or used orders. Keep the tube Registered until staff independently scan or enter the patient ID, confirm identity and provide a valid collector and collection time.
 
-Before confirming collection, staff scan the patient QR or enter an independent patient ID. A mismatch blocks collection. Require identity confirmation, collector ID and a valid collection time before recording Collected and issuing the tube QR.
-
-The downloadable label must show the demo warning, patient name, MRN, specimen ID, accession, type, tests, collector and collection time. Reprinting preserves the active code. Replacing a code revokes the previous one.
+Both paths issue a distinct specimen QR at collection. The label carries a demo warning, patient name, MRN, specimen ID, accession, type, tests, collector and collection time. Emergency printing also includes age. Reprinting must reuse the active code. Replacement revokes the old code.
 
 ## Verification and laboratory handoff
 
@@ -62,6 +60,8 @@ Collection staff supply the patient reference first and the tube reference separ
 | Different tube for the same patient | When dispatch starts from a specific specimen, block substitution and ask for the selected tube. |
 | Unreadable, revoked or unknown QR | Clear stale details. Offer a retry or independent manual lookup. A scan alone cannot change status. |
 
+Use HTTPS for camera access. Decode one clear code locally from camera frames or a PNG or JPEG up to 5 MB and 20 megapixels. Send only the reference for lookup. Offer manual entry when the camera is unavailable.
+
 ### R6. Receive against an independent order
 
 The technician selects the expected arrival in Reception before scanning the tube. The screen shows the order reference, test and specimen type. The server checks the tube’s link to the selected order, patient, type and test. No patient QR is required at reception.
@@ -74,27 +74,53 @@ Lab staff can reject an in-transit or received specimen with a reason. Administr
 
 Keep actor, time, action, reference and relevant details in the audit log. The specimen timeline must show the sequence of decisions, including blocked comparisons.
 
-## System requirements and acceptance
+## Hospital integration and recovery
 
-### R8. Share data across independent sessions
+### R8. Keep the two systems independent
 
-Next.js provides the desktop and mobile interface. FastAPI enforces roles and state changes against one SQLite file per server. Signing out on one device must leave other sessions active. Expire idle sessions after 15 minutes. Bind each successful verification to its session, purpose and record version for a single use within 120 seconds.
+Next.js provides two entry points with shared sign-in in the same browser. Doctors start in the hospital portal. Lab staff start on the dashboard. The gateway authenticates staff and calls the private hospital API over HTTP. Neither service opens the other service’s SQLite file.
 
-Decode camera frames and PNG or JPEG uploads locally. Accept one clear code per image up to 5 MB and 20 megapixels. Send only the reference for lookup. Support manual entry when camera access is unavailable. Use HTTPS for phone cameras.
-
-Save each state change and its audit entry together. A repeated submission must not create another specimen. Reject stale updates and require staff to refresh.
-
-### Release checks
-
-| Test | Pass criterion |
+| System | Records and responsibilities |
 | --- | --- |
-| Two devices, four roles | Complete the [judge walkthrough](https://github.com/maliksaadnaeem937/Aspire-Hackathon#laptop-and-phone-walkthrough) with one patient, one order and one tube. The doctor sees Completed and the administrator can trace each handoff. |
-| Wrong patient or order | Every deliberate mismatch in the [test matrix](https://github.com/maliksaadnaeem937/Aspire-Hackathon/blob/main/TEST_CASES.md) blocks the attempted transition. A correct retry succeeds. |
-| Concurrent receipt | Two simultaneous receipt attempts produce exactly one recorded receipt. |
-| Lookup speed | For 100 in-process lookups across 1,000 fictional patients, the 95th percentile stays below one second. This excludes network and server startup time. |
+| Hospital API | Owns hospital.db, including patient demographics, wristband tokens, test orders and the latest acknowledged lab status. |
+| SpecimenSafe API | Owns specimens.db, including staff sessions, specimens, checks, labels, audit events and queued updates. Local patient and order copies support specimen history. |
 
-### Deployment limits and next decisions
+On first connection, import existing demo patients, active wristband codes and orders into the empty hospital database. Preserve references and reject an incorrectly paired dataset. Configure the hospital address and service key on the server. See the [API contract](https://github.com/maliksaadnaeem937/Aspire-Hackathon/blob/main/API.md).
 
-Public demo accounts share all records. Use fictional data only. Render restarts can erase records and invalidate labels. Local Docker uses a persistent volume.
+### R9. Recover from interrupted handoffs
 
-Before any pilot, agree on patient identifiers, emergency exceptions and label fields with RIC. Require named accounts, approved data access, tested backup and recovery, and validation on the intended devices. Measure errors against a baseline before claiming any reduction.
+If the hospital cannot answer, block new patient lookups and orders. Do not approve a new collection from a cached identity. If an order was saved but collection failed, reopen the patient and check for a pending order before creating another request.
+
+Commit each specimen change, audit entry and queued update together. Send the latest status to the hospital after saving. Retain unacknowledged updates and retry every 30 seconds or when staff select Retry sync. Show connection state and queue size in the portal. A late update must never overwrite newer progress. Keep the full timeline in SpecimenSafe.
+
+### R10. Control access and prevent duplicate actions
+
+Enforce roles on the server. Expire idle sessions after 15 minutes. Signing out on one device must leave other sessions active. Bind verification approvals to the session, purpose and record version for a single use within 120 seconds. Reject stale changes and make repeated submissions return the same specimen when the request is unchanged.
+
+Local Docker uses two persistent volumes. Back up and restore them together. The Render demo runs both APIs in one container with temporary storage. A restart can erase records and invalidate previously downloaded labels.
+
+## Release checks and pilot limits
+
+### Demonstrate the emergency case
+
+On a laptop, open the hospital portal as Admin. Download the patient QR for Iris Sample, MRN DEMO-0001. As Doctor, request an urgent whole blood CBC and note the new ORD reference. On a phone, open SpecimenSafe as Collection and scan the patient QR. Check the name, age and MRN, then select that exact order and choose Confirm & print sticker.
+
+Use Open specimen to verify and dispatch the tube. First try the wrong patient, PAT-000007, then retry with Iris’s wristband and the same tube. As Lab, select the arrival in Reception, scan the specimen, confirm receipt and finish testing. As Doctor, check the original order.
+
+### Acceptance criteria
+
+| Test | Required outcome |
+| --- | --- |
+| Both workflows | Complete the emergency and standard paths with four roles. The hospital shows Completed for the correct tube and zero updates waiting. |
+| Barcode inputs | Read patient QR and horizontal Code 128 containing a demo ID or MRN in Emergency Mode. Support camera, upload and manual fallback. |
+| Label recovery | Cancelling print leaves the tube Collected. Print again reproduces the sticker without creating another tube. |
+| Incorrect identity | Block a wrong patient at dispatch and a wrong tube at receipt. Log each mismatch and allow a verified retry. |
+| Concurrency | Two simultaneous receipt attempts produce one receipt. |
+| Hospital outage | Block new lookups, save a hold locally and deliver the queued status once the hospital returns. |
+| Lookup speed | For 100 in-process lookups across 1,000 fictional patients, the 95th percentile stays below one second, excluding network and startup time. |
+
+### Evidence and limits
+
+The [test matrix](https://github.com/maliksaadnaeem937/Aspire-Hackathon/blob/main/TEST_CASES.md) covers 25 API cases, five browser suites and outage recovery. Both paths reached Completed in the live [judge walkthrough](https://github.com/maliksaadnaeem937/Aspire-Hackathon#laptop-and-phone-walkthrough). Automated camera tests use simulated video. Print tests verify the browser handoff.
+
+Before a pilot, agree with RIC on identifiers, access, label fields and emergency exceptions. Validate real barcodes, cameras, printers and recovery procedures. Use named accounts and measure labeling time and errors against a baseline before claiming improvement.
