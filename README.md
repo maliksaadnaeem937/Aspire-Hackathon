@@ -1,5 +1,9 @@
 # SpecimenSafe
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fmaliksaadnaeem937%2FAspire-Hackathon)
+
+[Free Render deployment guide](DEPLOY.md) · Organizers deploy once and share the assigned HTTPS link. Judges can use a browser without Docker. Hosted data is temporary and isolated by browser.
+
 SpecimenSafe is a browser-based hackathon prototype for registering patients, labeling blood samples and tracking specimens from collection to lab reception and completion. The team observed manual labeling at RIC. This prototype lets staff compare a patient QR with a specimen QR before dispatch and receipt.
 
 **Use fictional records only.** A match confirms a database relationship. Staff still need to verify the person and the physical sample independently. The demo has no connection to RIC systems and has not been clinically validated.
@@ -31,7 +35,7 @@ Open [the local sign-in page](http://localhost:3140). Under **Try a demo account
 | Collection staff | `collection` | `DemoSafe!42` | Register, collect, verify and dispatch |
 | Lab technician | `lab` | `DemoSafe!42` | Verify incoming specimens, receive or reject them and record testing progress |
 
-If you set `DEMO_PASSWORD` before the first startup, enter that password manually. The first startup seeds eight fictional people and 24 specimens. The app binds to loopback only. Do not expose this demo to the internet or use clinical records.
+If you set `DEMO_PASSWORD` before the first startup, enter that password manually. The first startup seeds eight fictional people and 24 specimens. Local Compose binds to loopback only. For an online demonstration, use the dedicated Render configuration and fictional data only.
 
 ## Walkthrough
 

@@ -48,14 +48,23 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
     [working, setWorking] = useState(false);
   const [cameras, list] = useState<any[]>([]);
   const selected = useRef(""),
+    stream = useRef<MediaStream | null>(null),
     reader = useRef<any>(null),
     epoch = useRef(0),
     running = useRef(false);
   async function stop() {
     epoch.current++;
     const r = reader.current;
+    const previous = stream.current;
+    stream.current = null;
     reader.current = null;
-    if (r?.isScanning) await r.stop().catch(() => {});
+    try {
+      if (r?.isScanning) await r.stop();
+    } catch {
+      // The library may have detached the preview during a route change.
+    } finally {
+      previous?.getTracks().forEach((track) => track.stop());
+    }
     setLive(false);
   }
   useEffect(() => {
@@ -109,10 +118,14 @@ export default function Scanner({ kind, submit, busy, clear }: any) {
           },
           () => {},
         );
+        const video = document.querySelector<HTMLVideoElement>("#reader video");
+        const current = video?.srcObject instanceof MediaStream ? video.srcObject : null;
         if (e !== epoch.current) {
-          if (r.isScanning) await r.stop();
+          if (r.isScanning) await r.stop().catch(() => {});
+          current?.getTracks().forEach((track) => track.stop());
           return;
         }
+        stream.current = current;
         setLive(true);
         selected.current = r.getRunningTrackSettings().deviceId || "";
         list(

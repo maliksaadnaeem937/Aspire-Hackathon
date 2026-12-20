@@ -194,7 +194,9 @@ export function Login({ submit, busy, error }: any) {
             <FlaskConical /> Fictional data only
           </small>
           <h1>Welcome back</h1>
-          <p>Sign in to your laboratory workspace.</p>
+          <p>{process.env.NEXT_PUBLIC_RENDER_DEMO === "1"
+            ? "Temporary demo. Use the same browser for all roles. Records reset after server restarts."
+            : "Sign in to your laboratory workspace."}</p>
           <label>
             Username
             <input

@@ -233,10 +233,12 @@ export default function Home() {
     path: string,
     body?: any,
     method = body ? "POST" : "GET",
+    background = false,
   ) {
     const r = await fetch(API + path, {
       method,
-      headers: { "Content-Type": "application/json", "x-specimensafe": "1" },
+      headers: { "Content-Type": "application/json", "x-specimensafe": "1",
+        ...(background ? { "x-dashboard-refresh": "1" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(20000),
@@ -250,7 +252,7 @@ export default function Home() {
           : "Unable to complete request. Refresh and try again.",
       );
     }
-    last.current = Date.now();
+    if (!background) last.current = Date.now();
     return payload;
   }
   async function run(action: () => Promise<any>) {
@@ -286,6 +288,26 @@ export default function Home() {
     }, 3000);
     return () => clearInterval(t);
   }, [me]);
+  // Refresh actual queue data while a judge watches it, without prolonging sign-in.
+  useEffect(() => {
+    if (!me || modal || !["Dashboard", "Reception"].includes(view)) return;
+    const timer = setInterval(async () => {
+      if (document.hidden || lock.current || Date.now() - last.current >= 900000) return;
+      const seq = serial.current;
+      const read = (path: string) => request(path, undefined, "GET", true);
+      try {
+        const next = view === "Dashboard"
+          ? { summary: await read("/reports/summary"), ...(await read("/specimens")) }
+          : await read("/specimens?page=" + page + "&" + new URLSearchParams({
+              ...filters, status: "In transit",
+            }));
+        if (seq === serial.current && !lock.current) setData(next);
+      } catch {
+        if (seq === serial.current) fail("Live refresh failed. Refresh to check the latest status.");
+      }
+    }, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [me, modal, page, filters, view]);
   useEffect(() => {
     if (!me) return;
     const seq = ++serial.current;

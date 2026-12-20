@@ -1,4 +1,7 @@
 import os, sqlite3, secrets, hashlib, json, time, io, re
+from pathlib import Path
+from threading import Lock, BoundedSemaphore
+import shutil
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo, available_timezones
 from contextlib import contextmanager
@@ -11,6 +14,11 @@ from argon2.exceptions import VerificationError
 import qrcode
 
 DB = os.getenv("DATABASE", "demo.db")
+HOSTED = os.getenv("RENDER_DEMO") == "1"
+WORKSPACES = Path("/tmp/specimensafe-demos")
+workspace_lock = Lock()
+password_slots = BoundedSemaphore(2)
+secure = os.getenv("SECURE_COOKIE") == "1"
 ph = PasswordHasher()
 class TransactionRoute(APIRoute):
     """Commit before sending a success response, including the audit write."""
@@ -86,8 +94,8 @@ def rows(c, sql, *args):
 
 
 @contextmanager
-def connect():
-    c = sqlite3.connect(DB, timeout=10, check_same_thread=False)
+def connect(database=None):
+    c = sqlite3.connect(database or DB, timeout=10, check_same_thread=False)
     c.row_factory = sqlite3.Row
     c.execute("pragma foreign_keys=on")
     try:
@@ -207,6 +215,38 @@ def initialize():
 initialize()
 
 
+def workspace(request, response=None, body=None):
+    """Each hosted browser gets its own short-lived SQLite copy across role changes."""
+    if not HOSTED:
+        return DB
+    cookie = request.cookies.get("ss_demo", "")
+    with workspace_lock:
+        now = time.time()
+        if re.fullmatch("[0-9a-f]{48}", cookie):
+            path = WORKSPACES / (cookie + ".db")
+            if path.exists() and now - path.stat().st_mtime < 21600:
+                path.touch()
+                return path
+        require(response is not None, "Sign in to start a demo.", 401)
+        # Only create a database after checking a public, seeded demo account.
+        username = field(body, "username").lower()
+        password = field(body, "password", 128)
+        require(username in ("admin", "collection", "lab")
+                and secrets.compare_digest(password.encode(), os.environ["DEMO_PASSWORD"].encode()),
+                "Incorrect credentials.", 401)
+        WORKSPACES.mkdir(mode=0o700, exist_ok=True)
+        for old in WORKSPACES.glob("*.db"):
+            if now - old.stat().st_mtime >= 21600:
+                old.unlink(missing_ok=True)
+        require(len(list(WORKSPACES.glob("*.db"))) < 128,
+                "Demo at capacity. Please try again later.", 503)
+        cookie = secrets.token_hex(24)
+        path = WORKSPACES / (cookie + ".db")
+        shutil.copyfile(DB, path)
+        response.set_cookie("ss_demo", cookie, httponly=True, secure=secure, samesite="lax")
+        return path
+
+
 @app.middleware("http")
 async def headers(request, call_next):
     if request.method != "GET" and request.headers.get("x-specimensafe") != "1":
@@ -235,12 +275,14 @@ async def database_error(request, e):
 
 @app.get("/health")
 def health():
+    with sqlite3.connect(DB) as db:
+        db.execute("select id from users limit 1").fetchone()
     return {"ok": True}
 
 
 @app.post(V + "/sessions")
-def login(body: dict, response: Response):
-    with connect() as c:
+def login(body: dict, response: Response, request: Request):
+    with password_slots, connect(workspace(request, response, body)) as c:
         username = field(body, "username").lower()
         u = one(c, "select * from users where username=? and active=1", username)
         try:
@@ -261,14 +303,14 @@ def login(body: dict, response: Response):
             secret,
             httponly=True,
             samesite="strict",
-            secure=os.getenv("SECURE_COOKIE") == "1",
+            secure=secure,
         )
         event(c, u, "Signed in")
         return {"role": u["role"]}
 
 
 def session(request: Request):
-    with connect() as c:
+    with connect(workspace(request)) as c:
         key = digest(request.cookies.get("specimen", ""))
         u = one(
             c,
@@ -278,7 +320,8 @@ def session(request: Request):
         )
         require(u, "Sign in again to continue.", 401)
         request.state.transaction = c
-        c.execute("update sessions set last=? where key=?", (time.time(), key))
+        if request.headers.get("x-dashboard-refresh") != "1":
+            c.execute("update sessions set last=? where key=?", (time.time(), key))
         yield c, u
 
 
