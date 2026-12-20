@@ -21,8 +21,18 @@ const assert=require('node:assert/strict')
   await click('Audit log');await see('Settings changed')
   console.log('PASS admin controls, audit and reporting')
   await click('Patients');await click('Iris Sample');await see('Patient QR')
-  await page.evaluate(()=>window.print=()=>{window.printed=document.querySelector('.printOnly').naturalWidth})
+  const birth = await page.locator('.paper').getByText(/DOB 1991-05-03 · Age \d+ years/).innerText()
+  await page.evaluate(()=>{
+    const draw = CanvasRenderingContext2D.prototype.fillText
+    window.lines = []
+    CanvasRenderingContext2D.prototype.fillText = function(line,...args){
+      window.lines.push(line)
+      return draw.call(this,line,...args)
+    }
+    window.print=()=>{window.printed=document.querySelector('.printOnly').naturalWidth}
+  })
   await click('Print');await page.waitForFunction(()=>window.printed>500)
+  assert(await page.evaluate(birth=>window.lines.includes(birth),birth))
   const images=await page.evaluate(async()=>{
    const img=document.querySelector('.paper img')
    await img.decode()

@@ -243,8 +243,12 @@ class SpecimenCases(unittest.TestCase):
         self.post("/facility", name="Test", zone="UTC")
         self.assertEqual(self.get("/me")["facility"]["zone"], "UTC")
         code = self.get("/patients/1")["code"]
-        for action in ("Download", "Print"):
-            self.post("/patients/1/exports", code=code, action=action)
+        for action, day, expected in (("Download", 2, 34), ("Print", 3, 35)):
+            instant = main.datetime(2026, 5, day, tzinfo=main.timezone.utc)
+            with patch("main.datetime", wraps=main.datetime) as clock:
+                clock.now.return_value = instant
+                label = self.post("/patients/1/exports", code=code, action=action)
+            self.assertEqual((label["dob"], label["age"]), ("1991-05-03", expected))
             self.assertEqual(self.get("/events")["items"][0]["action"], action+" requested")
 
 

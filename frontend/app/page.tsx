@@ -36,7 +36,7 @@ import {
 import { Brand, Login, Button, Modal } from "./ui";
 import Scanner from "./scanner";
 import Emergency from "./emergency";
-import { formatAge, exportLabel } from "./label";
+import { formatAge, exportLabel, patientBirthDetails } from "./label";
 
 const API = "/api/v1";
 const roles = ["Administrator", "Collection staff", "Lab technician", "Doctor"];
@@ -689,6 +689,7 @@ export default function Home() {
           <p>
             {d.name} · {d.mrn}
           </p>
+          {patient && <p>{patientBirthDetails(d)}</p>}
           {sample && (
             <p>
               {formatAge(d.age)}

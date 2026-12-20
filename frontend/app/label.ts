@@ -2,6 +2,10 @@ export function formatAge(age: number) {
   return "Age " + age + (age === 1 ? " year" : " years");
 }
 
+export function patientBirthDetails(patient: { dob: string; age: number }) {
+  return "DOB " + patient.dob + " · " + formatAge(patient.age);
+}
+
 export async function exportLabel(record: any, action: string) {
   const qr = new Image();
   qr.src = "/api/v1/codes/" + record.code + "/png";
@@ -11,7 +15,7 @@ export async function exportLabel(record: any, action: string) {
   const text = [
     record.ref,
     record.name,
-    record.status ? formatAge(record.age) : "DOB " + record.dob,
+    record.status ? formatAge(record.age) : patientBirthDetails(record),
     "MRN " + record.mrn,
     ...(record.status
       ? [

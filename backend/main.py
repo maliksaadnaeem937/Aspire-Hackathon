@@ -350,6 +350,7 @@ def patient(c, id):
         id,
     )
     require(p, "Patient not found.", 404)
+    p["age"] = age_at(c, p["dob"], datetime.now(timezone.utc))
     return p
 
 
@@ -808,12 +809,11 @@ def emergency_lookup(body: dict, ctx=Depends(session)):
     key = secrets.token_urlsafe()
     c.execute("insert into checks values(?,?,?,?,?,?,?)",
               (key, u["key"], p["id"], None, p["version"], "Emergency", time.time() + 120))
-    age = age_at(c, p["dob"], datetime.now(timezone.utc))
     pending = rows(c, """select ref,kind,test,priority from orders
                       where pid=? and sid is null and cancelled is null
                       order by (priority='Urgent') desc,id desc""", p["id"])
     event(c, u, "Emergency lookup", p["ref"], pid=p["id"])
-    return dict(name=p["name"], age=age, ref=p["ref"], mrn=p["mrn"], pending=pending, check=key)
+    return dict(name=p["name"], age=p["age"], ref=p["ref"], mrn=p["mrn"], pending=pending, check=key)
 
 
 @app.post(V + "/emergency/collect", status_code=201)

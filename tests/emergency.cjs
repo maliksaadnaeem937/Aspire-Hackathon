@@ -25,7 +25,7 @@ const assert = require("node:assert/strict")
     await click("Manual")
     await panel.locator("input[name=value]").fill("SPC-000001")
     await click("Find patient")
-    await page.getByRole("alert").waitFor()
+    await page.getByRole("alert").filter({hasText:"Scan a patient barcode"}).waitFor()
     await click("Upload")
     // Code 128 B for PAT-000001, checksum 23.
     const data = await page.evaluate(() => {
