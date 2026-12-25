@@ -163,6 +163,7 @@ function Illustration() {
   );
 }
 export function Login({ submit, busy, error, hospital }: any) {
+  const [visible, reveal] = React.useState(false);
   const [choice, pick] = React.useState("admin");
   return (
     <main className="login">
@@ -214,12 +215,15 @@ export function Login({ submit, busy, error, hospital }: any) {
             <input
               name="password"
               autoComplete="current-password"
-              type="password"
+              type={visible ? "text" : "password"}
               defaultValue={choice ? "DemoSafe!42" : ""}
               required
             />
           </label>
-          {error && <div className="alert">{error}</div>}
+          <button type="button" className="link" aria-pressed={visible} onClick={() => reveal(!visible)}>
+            {visible ? "Hide password" : "Show password"}
+          </button>
+          {error && <div role="alert" className="alert">{error}</div>}
           <Button disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
             <ArrowRight />
@@ -232,7 +236,9 @@ export function Login({ submit, busy, error, hospital }: any) {
                   type="button"
                   className={v === choice ? "selected" : ""}
                   key={v}
-                  onClick={() => pick(v)}
+                  aria-pressed={choice === v}
+                  disabled={busy}
+                  onClick={() => { reveal(false); pick(v); }}
                 >
                   {["Admin", "Doctor", "Collection", "Lab"][i]}
                 </button>
